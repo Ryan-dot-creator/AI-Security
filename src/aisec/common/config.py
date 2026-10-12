@@ -1,0 +1,58 @@
+"""Central configuration. Every value is overridable by environment variable so the
+same code runs on a laptop and on AWS (see infra/compose and docs/token-flow.md)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def _env(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+@dataclass(frozen=True)
+class Settings:
+    # --- Upstream authorization server (Keycloak 26.8.0, pinned: D-07) ---
+    kc_base: str = _env("KC_BASE", "http://127.0.0.1:8180")
+    kc_realm: str = _env("KC_REALM", "acme")
+    app_client_id: str = _env("APP_CLIENT_ID", "assistant-app")
+    app_redirect_uri: str = _env("APP_REDIRECT_URI", "http://127.0.0.1:8090/callback")
+    gateway_kc_client_id: str = _env("GATEWAY_KC_CLIENT_ID", "https://gateway.lab.internal")
+    gateway_kc_client_secret: str = _env("GATEWAY_KC_CLIENT_SECRET", "lab-ai-gateway-secret")
+
+    # --- Resource identifiers (see docs/token-flow.md, audience mapping table) ---
+    gateway_resource: str = _env("GATEWAY_RESOURCE", "https://gateway.lab.internal")
+    gateway_issuer: str = _env("GATEWAY_ISSUER", "https://gateway.lab.internal/sts")
+    gateway_url: str = _env("GATEWAY_URL", "http://127.0.0.1:8080")
+    tickets_resource: str = _env("TICKETS_RESOURCE", "https://tickets.lab.internal/mcp")
+    tickets_url: str = _env("TICKETS_URL", "http://127.0.0.1:9101/mcp")
+
+    # --- Gateway behaviour ---
+    gateway_config: str = _env("GATEWAY_CONFIG", "B")  # evaluation configuration A | B (C, D later)
+    downstream_token_ttl: int = int(_env("DOWNSTREAM_TOKEN_TTL", "60"))  # FR-95: <= 60 s
+    task_ttl: int = int(_env("TASK_TTL", "900"))
+    introspect_user_session: bool = _env("INTROSPECT_USER_SESSION", "1") == "1"
+    stage_timeout_s: float = float(_env("STAGE_TIMEOUT_S", "5"))
+
+    # --- Storage (P0: SQLite; AWS target: PostgreSQL) ---
+    var_dir: Path = field(default_factory=lambda: Path(_env("VAR_DIR", str(ROOT / "var"))))
+
+    @property
+    def kc_realm_url(self) -> str:
+        return f"{self.kc_base}/realms/{self.kc_realm}"
+
+    @property
+    def kc_issuer(self) -> str:
+        return self.kc_realm_url
+
+    def downstream_servers(self) -> dict[str, dict[str, str]]:
+        """Logical server name -> canonical resource URI and network location."""
+        return {"tickets": {"resource": self.tickets_resource, "url": self.tickets_url,
+                            "scope": "tickets:read tickets:comment"}}
+
+
+settings = Settings()

@@ -1,0 +1,45 @@
+{
+  "keycloak": "26.8.0",
+  "results": {
+    "resource_indicator_only": {
+      "status": 200,
+      "aud": "https://tickets.lab.internal/mcp",
+      "azp": "https://gateway.lab.internal",
+      "act": null,
+      "task_id": null,
+      "lifetime_s": 300
+    },
+    "audience": {
+      "status": 200,
+      "aud": "https://tickets.lab.internal/mcp",
+      "azp": "https://gateway.lab.internal",
+      "act": null,
+      "task_id": null,
+      "lifetime_s": 300
+    },
+    "audience_with_actor_token": {
+      "status": 200,
+      "aud": "https://tickets.lab.internal/mcp",
+      "azp": "https://gateway.lab.internal",
+      "act": null,
+      "task_id": null,
+      "lifetime_s": 300
+    },
+    "audience_with_task_param": {
+      "status": 200,
+      "aud": "https://tickets.lab.internal/mcp",
+      "azp": "https://gateway.lab.internal",
+      "act": null,
+      "task_id": null,
+      "lifetime_s": 300
+    }
+  },
+  "verdict": {
+    "audience_bound": true,
+    "resource_parameter_honoured": true,
+    "act_claim_from_actor_token": false,
+    "per_call_task_claims": false,
+    "lifetime_within_60s": false,
+    "can_replace_gateway_minting": false
+  }
+}

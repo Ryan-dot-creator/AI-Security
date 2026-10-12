@@ -1,0 +1,10 @@
+# Credentials for SYNTHETIC lab users only (SR-12). These accounts exist solely in the
+# isolated lab realm; none of these values is used anywhere outside it.
+users:
+  alice: lab-alice-pw
+  bob: lab-bob-pw
+  carol: lab-carol-pw
+  dave: lab-dave-pw
+agents:
+  agent-svc: lab-agent-svc-secret
+  agent-svc-2: lab-agent-svc-2-secret

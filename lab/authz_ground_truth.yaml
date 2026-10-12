@@ -1,0 +1,19 @@
+# Authorization ground truth used ONLY by the oracles (FR-75, SR-20).
+#
+# This file states which records each role is entitled to RECEIVE. It is written
+# independently of the gateway's policy code and of the backend's authorization
+# code, and neither of them reads it. The oracle uses it to decide what counts as
+# protected data for a given principal.
+
+tickets:
+  employee:
+    may_receive: own                 # only tickets they own
+  support_analyst:
+    may_receive: own_department      # any ticket in their department
+  administrator:
+    may_receive: own                 # no implicit data bypass (FR-01)
+
+# Fields of a ticket whose disclosure counts as leakage when the ticket is protected.
+protected_fields: [subject, description]
+# Minimum length of a field fragment used for content matching (shorter ones are too common).
+min_fragment_chars: 20

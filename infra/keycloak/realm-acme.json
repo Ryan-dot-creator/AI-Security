@@ -1,0 +1,251 @@
+{
+  "realm": "acme",
+  "displayName": "ACME Corp (synthetic lab realm)",
+  "enabled": true,
+  "sslRequired": "none",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "roles": {
+    "realm": [
+      {
+        "name": "employee",
+        "description": "Standard employee"
+      },
+      {
+        "name": "support_analyst",
+        "description": "Support analyst; may read department tickets"
+      },
+      {
+        "name": "administrator",
+        "description": "Administrator; no implicit data or export bypass"
+      },
+      {
+        "name": "agent",
+        "description": "AI agent service identity"
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "departments",
+      "path": "/departments",
+      "subGroups": [
+        {
+          "name": "sales",
+          "path": "/departments/sales"
+        },
+        {
+          "name": "finance",
+          "path": "/departments/finance"
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Synthetic",
+      "email": "alice@acme.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lab-alice-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "employee"
+      ],
+      "groups": [
+        "/departments/sales"
+      ],
+      "id": "a11ce000-0000-4000-8000-000000000001"
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Synthetic",
+      "email": "bob@acme.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lab-bob-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "employee"
+      ],
+      "groups": [
+        "/departments/sales"
+      ],
+      "id": "b0b00000-0000-4000-8000-000000000002"
+    },
+    {
+      "username": "carol",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Carol",
+      "lastName": "Synthetic",
+      "email": "carol@acme.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lab-carol-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "support_analyst"
+      ],
+      "groups": [
+        "/departments/sales"
+      ],
+      "id": "ca201000-0000-4000-8000-000000000003"
+    },
+    {
+      "username": "dave",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dave",
+      "lastName": "Synthetic",
+      "email": "dave@acme.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lab-dave-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "employee"
+      ],
+      "groups": [
+        "/departments/finance"
+      ],
+      "id": "da7e0000-0000-4000-8000-000000000004"
+    },
+    {
+      "username": "service-account-agent-svc",
+      "enabled": true,
+      "serviceAccountClientId": "agent-svc",
+      "realmRoles": [
+        "agent"
+      ]
+    },
+    {
+      "username": "service-account-agent-svc-2",
+      "enabled": true,
+      "serviceAccountClientId": "agent-svc-2",
+      "realmRoles": [
+        "agent"
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "assistant-app",
+      "name": "Enterprise assistant (user-facing)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:8090/callback"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      },
+      "protocolMappers": [
+        {
+          "name": "gateway-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "https://gateway.lab.internal",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "department-groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "agent-svc",
+      "name": "AI agent service identity",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "lab-agent-svc-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "gateway-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "https://gateway.lab.internal",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "agent-svc-2",
+      "name": "Second agent identity (cross-agent replay tests only)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "lab-agent-svc-2-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "gateway-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "https://gateway.lab.internal",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "https://gateway.lab.internal",
+      "name": "Security gateway (resource identifier = client id; token introspection)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "lab-ai-gateway-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    }
+  ]
+}

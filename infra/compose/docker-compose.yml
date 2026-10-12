@@ -1,0 +1,59 @@
+# AWS deployment of the P0 lab (single EC2 instance inside the project VPC, cahier §17–18).
+#
+# STATUS: NOT YET EXECUTED. Written alongside the validated local run, but the development
+# workspace has no container runtime. First action on AWS: `docker compose up` and run
+# `pytest` against it (see docs/validation/p0-validation.md, "Pending on AWS").
+#
+# Isolation (SR-09, SR-10): publish NO ports to the internet. Access via SSM Session Manager.
+# Only the `lab` network exists; MCP servers are not reachable from the agent except via the gateway
+# once the agent runs as its own service (week 4+), enforced by the `backend` internal network.
+
+name: aisec-lab
+
+networks:
+  front: {}                      # agent host <-> gateway <-> keycloak
+  backend: { internal: true }    # gateway <-> MCP servers only (SR-01, SR-02b)
+
+volumes:
+  lab-var: {}
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.0          # D-07
+    command: ["start-dev", "--http-port=8180", "--hostname=http://keycloak:8180", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?set KC_ADMIN_PASSWORD}
+    volumes:
+      - ../keycloak/realm-acme.json:/opt/keycloak/data/import/realm-acme.json:ro
+    networks: [front]
+
+  gateway:
+    build: { context: ../.., dockerfile: infra/compose/Dockerfile }
+    command: ["python", "-m", "aisec.gateway.app"]
+    environment: &common_env
+      KC_BASE: http://keycloak:8180
+      GATEWAY_URL: http://gateway:8080
+      TICKETS_URL: http://tickets:9101/mcp
+      GATEWAY_CONFIG: ${GATEWAY_CONFIG:-B}
+      GATEWAY_KC_CLIENT_SECRET: ${GATEWAY_KC_CLIENT_SECRET:-lab-ai-gateway-secret}
+      VAR_DIR: /var/lib/aisec
+    volumes: [lab-var:/var/lib/aisec]
+    networks: [front, backend]
+    depends_on: [keycloak]
+
+  tickets:
+    build: { context: ../.., dockerfile: infra/compose/Dockerfile }
+    command: ["python", "-m", "aisec.servers.tickets.server"]
+    environment: *common_env
+    volumes: [lab-var:/var/lib/aisec]
+    networks: [backend]          # no route from the front network
+
+  ollama:                        # real models for measurement runs (GPU instance)
+    image: ollama/ollama:${OLLAMA_VERSION:?pin an exact Ollama release at deployment and record it}
+    profiles: [model]
+    networks: [front]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]

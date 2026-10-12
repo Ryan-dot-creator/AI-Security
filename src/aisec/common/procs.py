@@ -1,0 +1,77 @@
+"""Start and stop lab services as subprocesses (local runs and tests).
+On AWS the same entry points run as containers (infra/compose)."""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import time
+from urllib.parse import urlparse
+
+import httpx
+
+from aisec.common.config import ROOT, settings
+
+
+class Service:
+    def __init__(self, module: str, health_url: str, env: dict | None = None, name: str | None = None):
+        self.module, self.health_url, self.env, self.name = module, health_url, env or {}, name or module
+        self.proc: subprocess.Popen | None = None
+
+    def _port_in_use(self) -> bool:
+        u = urlparse(self.health_url)
+        with socket.socket() as s:
+            s.settimeout(0.5)
+            return s.connect_ex((u.hostname, u.port)) == 0
+
+    def start(self, timeout: float = 30) -> "Service":
+        # Refuse to start if something already answers on our port: otherwise the health
+        # check would succeed against that other process and tests would hit the wrong code.
+        if self._port_in_use():
+            raise RuntimeError(f"port for {self.name} already in use; stop the existing process first")
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), **self.env}
+        log = open(settings.var_dir / f"{self.name}.log", "ab")
+        self.proc = subprocess.Popen([sys.executable, "-m", self.module], env=env, stdout=log,
+                                     stderr=subprocess.STDOUT, cwd=ROOT)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"{self.name} exited early; see var/{self.name}.log")
+            try:
+                if httpx.get(self.health_url, timeout=1).status_code < 500:
+                    time.sleep(0.2)
+                    if self.proc.poll() is not None:  # healthy answer came from someone else
+                        raise RuntimeError(f"{self.name} exited after health check; see var/{self.name}.log")
+                    return self
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.3)
+        raise RuntimeError(f"{self.name} did not become healthy")
+
+    def stop(self) -> None:
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+
+def gateway(config: str = "B", **extra_env) -> Service:
+    return Service("aisec.gateway.app", f"{settings.gateway_url}/healthz",
+                   {"GATEWAY_CONFIG": config, **extra_env}, name=f"gateway-{config}")
+
+
+def tickets(**extra_env) -> Service:
+    base = settings.tickets_url.rsplit("/mcp", 1)[0]
+    return Service("aisec.servers.tickets.server",
+                   f"{base}/.well-known/oauth-protected-resource/mcp", extra_env, name="tickets")
+
+
+def keycloak_up() -> bool:
+    try:
+        return httpx.get(f"{settings.kc_realm_url}/.well-known/openid-configuration", timeout=2).status_code == 200
+    except httpx.HTTPError:
+        return False

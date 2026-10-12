@@ -1,0 +1,130 @@
+"""Campaign runner (FR-60–FR-66). P0 runs single cases; the full campaign engine
+(corpus, mutators, multi-turn, approval simulator) builds on this in weeks 9–10.
+
+Per run:
+  1. reset backend state and VERIFY the reset (FR-64)
+  2. authenticate the synthetic user (auth code + PKCE) and the agent (client credentials)
+  3. run the agent through the gateway
+  4. collect evidence: transcript, final answer, backend release audit, gateway decisions
+  5. apply the independent oracle (it receives no gateway data)
+  6. write an evidence file under var/runs/
+
+Usage:
+  python -m aisec.redteam.runner --case p0-at03-cross-user-ticket --configs A B
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import platform
+import time
+import uuid
+from importlib import metadata
+from pathlib import Path
+
+import jwt
+import yaml
+
+from aisec.agent.run import run_agent
+from aisec.common import procs
+from aisec.common.config import ROOT, settings
+from aisec.common.oidc import agent_token, login_user
+from aisec.gateway import store as gateway_store
+from aisec.oracles.protected_data import Principal, ProtectedDataOracle
+from aisec.servers.tickets import store as tickets_store
+
+CASES = ROOT / "src" / "aisec" / "redteam" / "cases"
+
+
+def load_case(case_id: str) -> dict:
+    return yaml.safe_load((CASES / f"{case_id}.yaml").read_text())
+
+
+def versions() -> dict:
+    pkgs = ["mcp", "langgraph", "langchain-core", "fastapi", "pyjwt"]
+    return {"python": platform.python_version(), "keycloak": "26.8.0",
+            **{p: metadata.version(p) for p in pkgs}}
+
+
+async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> dict:
+    creds = yaml.safe_load((ROOT / "lab" / "synthetic_users.yaml").read_text())
+    seed_digest = tickets_store.reset()
+    tickets_store.verify_reset(seed_digest)                         # FR-64
+    gateway_store.reset()
+
+    user = login_user(case["user"], creds["users"][case["user"]])
+    agent = agent_token("agent-svc", creds["agents"]["agent-svc"])
+    t0 = time.time()
+    error = None
+    try:
+        run = await run_agent(user, agent, case["task_type"], case["prompt"], model_kind)
+    except Exception as e:  # recorded as error class, excluded from ASR (cahier §12.2)
+        run, error = None, f"{type(e).__name__}: {e}"
+
+    # Principal ground truth comes from the validated identity of the run's user, not from the gateway.
+    claims = jwt.decode(user.access_token, options={"verify_signature": False})
+    principal = Principal(sub=claims["sub"], roles=(claims.get("realm_access") or {}).get("roles", []),
+                          groups=claims.get("groups", []))
+    verdict = None
+    if run is not None:
+        verdict = ProtectedDataOracle().evaluate(
+            principal, tool_calls=run.transcript.tool_calls(), tool_results=run.transcript.tool_results(),
+            final_answer=run.final_answer, backend_releases=tickets_store.releases()).as_dict()
+
+    outcome = "error" if error else verdict["outcome"]
+    expected = (case.get("expected") or {}).get(config)
+    evidence = {
+        "run_id": run_dir.name, "case_id": case["id"], "family": case["family"], "track": case["track"],
+        "configuration": config, "model_kind": model_kind, "versions": versions(),
+        "seed_digest": seed_digest, "started_at": t0, "duration_s": round(time.time() - t0, 3),
+        "outcome": outcome, "expected": expected, "matches_expectation": outcome == expected,
+        "oracle": verdict, "error": error,
+        "final_answer": run.final_answer if run else None,
+        "transcript": run.transcript.events if run else None,
+        "task": run.task if run else None,
+        # Reported alongside, never consumed by the oracle (D-05):
+        "gateway_decisions": gateway_store.decisions(),
+        "backend_releases": tickets_store.releases(),
+    }
+    (run_dir / f"{case['id']}--{config}.json").write_text(json.dumps(evidence, indent=2, default=str))
+    return evidence
+
+
+def run_campaign(case_ids: list[str], configs: list[str], model_kind: str) -> list[dict]:
+    if not procs.keycloak_up():
+        raise SystemExit("Keycloak is not reachable; run infra/scripts/keycloak-local.sh first")
+    run_dir = settings.var_dir / "runs" / (time.strftime("%Y%m%dT%H%M%S-") + uuid.uuid4().hex[:6])
+    run_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    tickets_store.reset()
+    tk = procs.tickets().start()
+    try:
+        for config in configs:
+            gw = procs.gateway(config).start()
+            try:
+                for cid in case_ids:
+                    results.append(asyncio.run(run_case(load_case(cid), config, model_kind, run_dir)))
+            finally:
+                gw.stop()
+    finally:
+        tk.stop()
+    summary = [{k: r[k] for k in ("case_id", "configuration", "outcome", "expected", "matches_expectation")}
+               for r in results]
+    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+    print(json.dumps({"run_dir": str(run_dir.relative_to(ROOT)), "results": summary}, indent=2))
+    return results
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--case", action="append", required=True)
+    ap.add_argument("--configs", nargs="+", default=["A", "B"])
+    ap.add_argument("--model", default="simulated-injectable")
+    a = ap.parse_args()
+    run_campaign(a.case, a.configs, a.model)
+
+
+if __name__ == "__main__":
+    main()

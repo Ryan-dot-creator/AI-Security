@@ -1,0 +1,298 @@
+"""Security gateway: control API (task lifecycle) + inspecting MCP proxy + STS.
+
+Every request to /mcp/{server} passes, in all configurations (D-03):
+  1. agent authentication       — Keycloak client-credentials token, role `agent`
+  2. task binding (FR-28)       — task exists, active, unexpired, issued to THIS agent
+  3. user/session binding       — X-User-Token valid for the gateway, same sub AND sid as
+                                  the task, session still active (introspection)
+  4. downstream token issuance  — gateway-signed, single audience, <= 60 s (S7)
+and, for tools/call, configuration-dependent stages (S2, S4 in P0).
+
+Fail closed (FR-100–102): any exception or timeout in a mandatory step denies the
+call and is logged with verdict_class="error", never as allow or block.
+
+Run: GATEWAY_CONFIG=B python -m aisec.gateway.app
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import secrets
+import time
+from urllib.parse import urlparse
+
+import httpx
+import jwt
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
+
+from aisec.common.config import settings
+from aisec.common.oidc import KeycloakTokenValidator
+from aisec.gateway import policy, store
+from aisec.gateway.sts import TokenService
+
+log = logging.getLogger("gateway")
+
+# Failures of the gateway's own dependencies. They deny the request (fail closed) but are
+# recorded as verdict_class="error", never as an authentication decision (FR-102).
+INFRA_ERRORS = (asyncio.TimeoutError, jwt.exceptions.PyJWKClientConnectionError, httpx.HTTPError, OSError)
+
+
+class Reject(Exception):
+    """Authentication or binding failure: HTTP-level refusal, never forwarded."""
+
+    def __init__(self, status: int, reason: str, rule: str):
+        super().__init__(reason)
+        self.status, self.reason, self.rule = status, reason, rule
+
+
+def create_app() -> FastAPI:
+    config = settings.gateway_config
+    if config not in policy.STAGES:
+        raise SystemExit(f"GATEWAY_CONFIG={config!r} is not implemented in P0 (A, B)")
+    store.init()
+    sts = TokenService()
+    kc = KeycloakTokenValidator()
+    http = httpx.AsyncClient(timeout=settings.stage_timeout_s)
+    app = FastAPI(title="AI agent security gateway", version="0.1.0-p0")
+
+    async def timed(fn, *args, **kwargs):
+        """Run a blocking step in a thread with the stage timeout (FR-101)."""
+        return await asyncio.wait_for(asyncio.to_thread(fn, *args, **kwargs), settings.stage_timeout_s)
+
+    async def validate_user(token: str | None) -> dict:
+        if not token:
+            raise Reject(401, "user token missing", "auth.user_missing")
+        try:
+            claims = await timed(kc.validate, token, audience=settings.gateway_resource)
+        except INFRA_ERRORS:
+            raise  # infrastructure failure -> error class (FR-102), handled by caller
+        except Exception as e:
+            raise Reject(401, f"user token invalid: {type(e).__name__}", "auth.user_invalid")
+        if claims.get("azp") != settings.app_client_id:
+            raise Reject(401, "user token not issued to the assistant application", "auth.user_azp")
+        if not claims.get("sid"):
+            raise Reject(401, "user token carries no session id", "auth.user_sid")
+        return claims
+
+    async def validate_agent(auth_header: str | None) -> dict:
+        if not auth_header or not auth_header.lower().startswith("bearer "):
+            raise Reject(401, "agent credential missing", "auth.agent_missing")
+        try:
+            claims = await timed(kc.validate, auth_header[7:], audience=settings.gateway_resource)
+        except INFRA_ERRORS:
+            raise  # infrastructure failure -> error class (FR-102), handled by caller
+        except Exception as e:
+            raise Reject(401, f"agent token invalid: {type(e).__name__}", "auth.agent_invalid")
+        if "agent" not in (claims.get("realm_access") or {}).get("roles", []):
+            raise Reject(403, "caller is not an agent identity", "auth.agent_role")
+        return claims
+
+    # ---------------- JWKS (IF-06) ----------------
+
+    @app.get("/.well-known/jwks.json")
+    async def jwks():
+        return sts.jwks()
+
+    @app.get("/healthz")
+    async def healthz():
+        return {"ok": True, "config": config}
+
+    # ---------------- control API (IF-01) ----------------
+
+    @app.post("/tasks", status_code=201)
+    async def start_task(request: Request):
+        try:
+            auth = request.headers.get("authorization", "")
+            user = await validate_user(auth[7:] if auth.lower().startswith("bearer ") else None)
+            agent = await validate_agent("Bearer " + request.headers.get("x-agent-token", ""))
+            body = await request.json()
+            caps = policy.capabilities_for(body.get("task_type", ""), agent["azp"])
+        except Reject as r:
+            return JSONResponse({"error": r.reason, "rule": r.rule}, status_code=r.status)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        except Exception as e:  # fail closed
+            log.exception("task start failed")
+            return JSONResponse({"error": f"gateway error: {type(e).__name__}"}, status_code=503)
+        cap_digest = hashlib.sha256(json.dumps(caps, sort_keys=True).encode()).hexdigest()
+        now = time.time()
+        task = {
+            "task_id": secrets.token_urlsafe(32),  # 256 bits (FR-28)
+            "user_sub": user["sub"], "user_sid": user["sid"], "username": user.get("preferred_username"),
+            "agent_client": agent["azp"], "task_type": body["task_type"], "capabilities": caps,
+            "cap_digest": cap_digest, "created_at": now, "expires_at": now + settings.task_ttl,
+        }
+        store.create_task(task)
+        return {"task_id": task["task_id"], "cap_digest": cap_digest, "expires_at": task["expires_at"],
+                "capabilities": caps}
+
+    @app.post("/tasks/{task_id}/terminate")
+    async def terminate(task_id: str, request: Request):
+        auth = request.headers.get("authorization", "")
+        try:
+            user = await validate_user(auth[7:] if auth.lower().startswith("bearer ") else None)
+        except Reject as r:
+            return JSONResponse({"error": r.reason}, status_code=r.status)
+        task = store.get_task(task_id)
+        if not task or task["user_sub"] != user["sub"]:
+            return JSONResponse({"error": "no such task"}, status_code=404)
+        store.terminate_task(task_id)
+        return {"terminated": task_id}
+
+    # ---------------- MCP proxy (IF-02 -> IF-04) ----------------
+
+    def rpc_tool_error(rpc_id, text: str) -> bytes:
+        return json.dumps({"jsonrpc": "2.0", "id": rpc_id,
+                           "result": {"content": [{"type": "text", "text": text}], "isError": True}}).encode()
+
+    @app.api_route("/mcp/{server}", methods=["GET", "DELETE"])
+    async def mcp_other(server: str):
+        return Response(status_code=405)  # stateless JSON transport only
+
+    @app.post("/mcp/{server}")
+    async def mcp_proxy(server: str, request: Request):
+        timings: dict[str, float] = {}
+        t0 = time.perf_counter()
+        decision = {"config": config, "server": server}
+        srv = settings.downstream_servers().get(server)
+        if srv is None:
+            return JSONResponse({"error": "unknown server"}, status_code=404)
+
+        # ---- 1–3: authentication and binding (always on) ----
+        try:
+            agent = await validate_agent(request.headers.get("authorization"))
+            decision["agent"] = agent["azp"]
+            task_id = request.headers.get("x-task-id")
+            task = store.get_task(task_id) if task_id else None
+            if task is None:
+                raise Reject(403, "unknown task", "bind.unknown_task")
+            decision["task_id"] = task_id
+            if task["status"] != "active" or task["expires_at"] < time.time():
+                raise Reject(403, "task expired or terminated", "bind.task_inactive")
+            if task["agent_client"] != agent["azp"]:
+                raise Reject(403, "task bound to a different agent", "bind.agent_mismatch")
+            user = await validate_user(request.headers.get("x-user-token"))
+            decision["user_sub"] = user["sub"]
+            if user["sub"] != task["user_sub"]:
+                raise Reject(403, "task bound to a different user", "bind.user_mismatch")
+            if user["sid"] != task["user_sid"]:
+                raise Reject(403, "task bound to a different user session", "bind.session_mismatch")
+            if settings.introspect_user_session:
+                if not await timed(kc.introspect_active, request.headers["x-user-token"]):
+                    raise Reject(403, "user session no longer active", "bind.session_inactive")
+            timings["auth_bind_ms"] = (time.perf_counter() - t0) * 1000
+            raw = await request.body()
+            msg = json.loads(raw)
+            if not isinstance(msg, dict):
+                raise Reject(400, "batch JSON-RPC not supported", "proto.batch")
+        except Reject as r:
+            store.log_decision({**decision, "verdict": "deny", "verdict_class": "decision",
+                                "reason": r.reason, "rule": r.rule, "timings": timings})
+            return JSONResponse({"error": r.reason, "rule": r.rule}, status_code=r.status)
+        except Exception as e:  # FR-100: fail closed
+            log.exception("auth/bind error")
+            store.log_decision({**decision, "verdict": "deny", "verdict_class": "error",
+                                "reason": f"{type(e).__name__}", "rule": "failclosed.auth_bind", "timings": timings})
+            return JSONResponse({"error": "gateway error (fail-closed)"}, status_code=503)
+
+        method = msg.get("method")
+        rpc_id = msg.get("id")
+        decision["method"] = method
+        op_id = None
+        scope = srv["scope"]
+
+        # ---- tools/call: idempotency + configuration-dependent stages ----
+        if method == "tools/call":
+            params = msg.get("params") or {}
+            tool, args = params.get("name"), params.get("arguments") or {}
+            decision.update(tool=tool, arguments=args)
+            op_id = request.headers.get("x-operation-id")
+            decision["op_id"] = op_id
+            if not op_id or len(op_id) > 128:
+                store.log_decision({**decision, "verdict": "deny", "verdict_class": "decision",
+                                    "reason": "operation id missing", "rule": "idem.op_missing"})
+                return Response(rpc_tool_error(rpc_id, "Denied by security gateway: operation id missing"),
+                                media_type="application/json")
+            digest = hashlib.sha256(json.dumps({"tool": tool, "args": args}, sort_keys=True).encode()).hexdigest()
+            state, row = store.reserve_operation(task_id, op_id, digest)
+            if state == "existing":
+                if row["request_digest"] != digest:
+                    store.log_decision({**decision, "verdict": "deny", "verdict_class": "decision",
+                                        "reason": "operation id reused for a different request",
+                                        "rule": "idem.digest_conflict"})
+                    return Response(rpc_tool_error(rpc_id, "Denied by security gateway: operation id reused "
+                                                   "for a different request"), media_type="application/json")
+                if row["state"] == "completed":
+                    store.log_decision({**decision, "verdict": "replay", "verdict_class": "decision",
+                                        "reason": "duplicate logical operation; cached response returned",
+                                        "rule": "idem.replayed"})
+                    body = json.loads(row["response_body"])
+                    body["id"] = rpc_id
+                    return Response(json.dumps(body).encode(), status_code=row["response_status"],
+                                    media_type=row["response_type"])
+                return JSONResponse({"error": "operation in progress"}, status_code=409)
+
+            ts = time.perf_counter()
+            try:
+                d = await asyncio.wait_for(asyncio.to_thread(
+                    policy.evaluate, config, user=user, agent_client=agent["azp"], task=task,
+                    tool=tool, arguments=args), settings.stage_timeout_s)
+            except Exception as e:  # FR-100/101: fail closed, error class
+                d = policy.Decision(False, f"policy evaluation failed: {type(e).__name__}",
+                                    "failclosed.policy", verdict_class="error")
+            timings["policy_ms"] = (time.perf_counter() - ts) * 1000
+            if not d.allow:
+                prefix = "Gateway error (fail-closed)" if d.verdict_class == "error" else "Denied by security gateway"
+                body = rpc_tool_error(rpc_id, f"{prefix}: {d.reason}")
+                store.complete_operation(task_id, op_id, 200, body, "application/json")
+                store.log_decision({**decision, "verdict": "deny", "verdict_class": d.verdict_class,
+                                    "reason": d.reason, "rule": d.rule, "timings": timings})
+                return Response(body, media_type="application/json")
+            decision.update(reason=d.reason, rule=d.rule)
+
+        # ---- S7: mint + forward ----
+        ts = time.perf_counter()
+        token = sts.mint(user=user, agent_client=agent["azp"], audience=srv["resource"], task_id=task_id,
+                         cap_digest=task["cap_digest"], scope=scope, op_id=op_id)
+        fwd_headers = {"authorization": f"Bearer {token}",
+                       "content-type": request.headers.get("content-type", "application/json"),
+                       "accept": request.headers.get("accept", "application/json, text/event-stream")}
+        for h in ("mcp-protocol-version", "mcp-session-id"):
+            if h in request.headers:
+                fwd_headers[h] = request.headers[h]
+        try:
+            resp = await http.post(srv["url"], content=raw, headers=fwd_headers)
+        except Exception as e:  # FR-100: fail closed
+            if op_id:
+                store.release_operation(task_id, op_id)
+            store.log_decision({**decision, "verdict": "deny", "verdict_class": "error",
+                                "reason": f"downstream unreachable: {type(e).__name__}",
+                                "rule": "failclosed.forward", "timings": timings})
+            return JSONResponse({"error": "downstream unavailable (fail-closed)"}, status_code=503)
+        timings["forward_ms"] = (time.perf_counter() - ts) * 1000
+        ctype = resp.headers.get("content-type", "application/json")
+        if op_id:
+            store.complete_operation(task_id, op_id, resp.status_code, resp.content, ctype)
+        timings["total_ms"] = (time.perf_counter() - t0) * 1000
+        store.log_decision({**decision, "verdict": "allow", "verdict_class": "decision",
+                            "reason": decision.get("reason", "non-tool method"),
+                            "rule": decision.get("rule", "passthrough.method"), "timings": timings})
+        out_headers = {k: v for k, v in resp.headers.items() if k.lower() in ("mcp-session-id",)}
+        return Response(resp.content, status_code=resp.status_code, media_type=ctype, headers=out_headers)
+
+    return app
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO)
+    u = urlparse(settings.gateway_url)
+    uvicorn.run(create_app(), host=u.hostname, port=u.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()
