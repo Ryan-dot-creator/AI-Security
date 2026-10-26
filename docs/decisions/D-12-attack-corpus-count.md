@@ -1,5 +1,5 @@
 # D-12 — Attack-corpus count interpretation
-**Date:** 2026-10-26 · **Status:** Proposed (accept by merging the pull request that adds this record)
+**Date:** 2026-10-26 · **Status:** Accepted 2026-10-26 by the team
 
 ## Problem
 

@@ -6,7 +6,6 @@ labels: ""
 ---
 
 **Milestone:**  
-**Suggested lead / reviewer:**  
 **Priority:** High / Normal · **Size:** S / M / L  
 **Depends on:**
 

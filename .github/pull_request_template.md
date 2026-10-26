@@ -11,3 +11,4 @@ Closes #
 - [ ] Evidence attached or linked
 - [ ] Docs / decision log updated if behaviour changed
 - [ ] No secrets, keys or runtime databases in the diff
+- [ ] Joint review done; outcome recorded in a PR comment

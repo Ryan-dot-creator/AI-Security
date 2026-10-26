@@ -2,7 +2,8 @@
 
 Plan of record. The full milestone gates, issue criteria and integrity rules are in
 [`roadmap/GitHub-Roadmap-v2-full.md`](roadmap/GitHub-Roadmap-v2-full.md). This page adds the real calendar and the scope
-proposal for it. Baseline: cahier v2.1 (frozen).
+proposal for it. Baseline: cahier v2.1 (frozen). The team works from one shared queue with joint review
+([`CONTRIBUTING.md`](../CONTRIBUTING.md)); this replaces the owner/reviewer split suggested in the full roadmap.
 
 **Assumption:** the hard deadline is **Friday 4 December 2026**. If it is only a checkpoint, say so and the dates relax.
 
@@ -23,7 +24,7 @@ Today is Monday 26 October. That leaves **5 working weeks plus the deadline week
 
 | Week | Dates | Milestones due | What it proves |
 |---|---|---|---|
-| 1 | 26 Oct – 1 Nov | M0 (28 Oct), M1 (1 Nov) | Another member reproduces the A/B attack and benign results; private state is isolated; evaluation protocol registered |
+| 1 | 26 Oct – 1 Nov | M0 (28 Oct), M1 (1 Nov) | The A/B attack and benign results reproduce from a clean checkout; private state is isolated; evaluation protocol registered |
 | 2 | 2 – 8 Nov | M2, M3 (8 Nov), in parallel | Real model on AWS; role/resource policy and persistent state |
 | 3 | 9 – 15 Nov | M4 (15 Nov) | Permission-filtered retrieval, four tools on two servers, repeatable content attacks |
 | 4 | 16 – 20 Nov | M5, M6, M7 (20 Nov) | C and D work; unattended campaigns; minimal dashboard. **Feature freeze Fri 20 Nov** |
