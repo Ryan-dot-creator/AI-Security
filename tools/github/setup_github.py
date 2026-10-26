@@ -45,29 +45,32 @@ def main():
         gh(["label", "create", lab["name"], "--color", lab["color"], "--description", lab["description"],
             "--force", "--repo", a.repo], a.dry_run)
 
-    existing_ms = set()
+    ms_num = {}
     if not a.dry_run:
-        out = gh(["api", "--paginate", f"repos/{a.repo}/milestones?state=all&per_page=100", "--jq", ".[].title"], False, read=True)
-        existing_ms = set(out.splitlines())
+        out = gh(["api", "--paginate", f"repos/{a.repo}/milestones?state=all&per_page=100", "--jq", '.[] | "\\(.number)\\t\\(.title)"'], False, read=True)
+        for line in out.splitlines():
+            n, t = line.split("\t", 1)
+            ms_num[t] = int(n)
     for m in data["milestones"]:
-        if m["title"] in existing_ms:
+        if m["title"] in ms_num:
             print(f"skip milestone {m['title']}")
             continue
-        gh(["api", f"repos/{a.repo}/milestones", "-f", f"title={m['title']}", "-f", f"description={m['description']}",
-            "-f", f"due_on={m['due_on']}T23:59:00Z"], a.dry_run)
+        out = gh(["api", f"repos/{a.repo}/milestones", "-f", f"title={m['title']}", "-f", f"description={m['description']}",
+                  "-f", f"due_on={m['due_on']}T23:59:00Z", "--jq", ".number"], a.dry_run)
+        ms_num[m["title"]] = int(out) if out.strip() else 0
 
     existing_issues = set()
     if not a.dry_run:
-        out = gh(["issue", "list", "--repo", a.repo, "--state", "all", "--limit", "500", "--json", "title"], False, read=True)
-        existing_issues = {i["title"] for i in json.loads(out or "[]")}
+        out = gh(["api", "--paginate", f"repos/{a.repo}/issues?state=all&per_page=100", "--jq", ".[].title"], False, read=True)
+        existing_issues = set(out.splitlines())
+    # REST only: `gh issue ...` uses GraphQL, which is unavailable in some environments.
     for i in data["issues"]:
         if i["title"] in existing_issues:
             print(f"skip issue {i['title']}")
             continue
-        args = ["issue", "create", "--repo", a.repo, "--title", i["title"], "--body-file", "-", "--milestone", i["milestone"]]
-        for lab in i["labels"]:
-            args += ["--label", lab]
-        gh(args, a.dry_run, stdin=i["body"])
+        payload = json.dumps({"title": i["title"], "body": i["body"], "labels": i["labels"],
+                              "milestone": ms_num[i["milestone"]]})
+        gh(["api", f"repos/{a.repo}/issues", "--input", "-", "--jq", ".html_url"], a.dry_run, stdin=payload)
     print("done" if not a.dry_run else "dry run complete, nothing created")
 
 
