@@ -16,3 +16,5 @@ record supersedes an earlier one explicitly.
 | [D-09](D-09-gateway-client-id-equals-resource.md) | Gateway's Keycloak client id equals its resource identifier | Accepted |
 | [D-10](D-10-mcp-sdk-2.x-own-bridge.md) | MCP SDK 2.3.0 with an in-house LangChain tool bridge | Accepted |
 | [D-11](D-11-p0-simplifications.md) | P0 simplifications: SQLite, Python policy, configurations A and B only | Accepted, temporary |
+| [D-12](D-12-attack-corpus-count.md) | Attack-corpus count: 160 base + 100 variants = 260 | Proposed |
+| D-13 | Scope for the 4 December deadline ([roadmap](../roadmap.md#scope-proposal-for-4-december-decision-d-13-not-yet-agreed)) | Proposed — needs supervisor agreement |
