@@ -62,7 +62,10 @@ def reset(path: Path | None = None) -> str:
         Path(str(path) + suffix).unlink(missing_ok=True)
     seed = load_seed()
     with connect(path) as c:
-        c.execute("PRAGMA journal_mode=WAL")
+        # Rollback journal, not WAL: the gateway reads ticket attributes through a READ-ONLY mount, and a
+        # read-only WAL reader fails whenever the -shm file is absent (after the last writer closes).
+        # Found in M1-03: it made the gateway deny with a fail-closed policy error instead of S2.ownership.
+        c.execute("PRAGMA journal_mode=DELETE")
         c.executescript(SCHEMA)
         for t in seed["tickets"]:
             c.execute("INSERT INTO tickets VALUES (?,?,?,?,?,?)",

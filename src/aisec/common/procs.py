@@ -79,6 +79,18 @@ def tickets(**extra_env) -> Service:
                    f"{base}/.well-known/oauth-protected-resource/mcp", extra_env, name="tickets")
 
 
+def wait_healthy(url: str, name: str, timeout: float = 120) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            if httpx.get(url, timeout=2).status_code == 200:
+                return
+        except httpx.HTTPError:
+            pass
+        time.sleep(1)
+    raise SystemExit(f"{name} not healthy at {url}")
+
+
 def keycloak_up() -> bool:
     try:
         return httpx.get(f"{settings.kc_realm_url}/.well-known/openid-configuration", timeout=2).status_code == 200

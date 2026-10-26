@@ -13,9 +13,7 @@ from aisec.common.config import ROOT
 GATEWAY_ONLY_ENV = ("GATEWAY_KC_CLIENT_SECRET",)
 
 
-def _lab() -> dict:
-    return yaml.safe_load((ROOT / "lab" / "synthetic_users.yaml").read_text())
-
-
 def gateway_client_secret() -> str:
-    return os.environ.get("GATEWAY_KC_CLIENT_SECRET") or _lab()["services"]["gateway"]
+    if os.environ.get("GATEWAY_KC_CLIENT_SECRET"):
+        return os.environ["GATEWAY_KC_CLIENT_SECRET"]
+    return yaml.safe_load((ROOT / "lab" / "service_credentials.yaml").read_text())["gateway_kc_client_secret"]

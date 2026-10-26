@@ -1,37 +1,69 @@
 #!/usr/bin/env bash
-# M1-02 / M2-02: check, from inside the running containers, that the ticket server cannot reach the
-# gateway's private state or credentials, and that public-key (JWKS) validation still works.
-# Run from infra/compose with the stack up. Exit code 0 = all checks passed.
+# Isolation and network-position checks, run from inside the containers (M1-02, M1-03; M2-02 repeats
+# them on AWS). Run from infra/compose with the stack up:
+#   ./verify_isolation.sh [--env-file lab.env]
+# Exit code 0 = every check passed. Values of secrets are never printed.
 set -uo pipefail
-DC="docker compose"
+ENV_FILE="${2:-lab.env}"; [[ "${1:-}" == "--env-file" ]] || ENV_FILE="lab.env"
+set -a; source "$ENV_FILE"; set +a
+DC="docker compose --env-file $ENV_FILE"
 pass=0; fail=0
-check() { local name="$1"; shift; if "$@"; then echo "PASS  $name"; pass=$((pass+1)); else echo "FAIL  $name"; fail=$((fail+1)); fi; }
-in_tk() { $DC exec -T tickets "$@"; }
-in_gw() { $DC exec -T gateway "$@"; }
+check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then echo "PASS  $name"; pass=$((pass+1)); else echo "FAIL  $name"; fail=$((fail+1)); fi; }
+tk()  { $DC exec -T tickets "$@"; }
+gw()  { $DC exec -T gateway-a "$@"; }
+# A throwaway container in the runner's network position (front + control), as the runner user.
+run() { $DC run --rm --no-deps -T --entrypoint "$1" runner "${@:2}"; }
+py_runner() { run python -c "$1"; }
 
 echo "== identities"
-echo "tickets: $(in_tk id)"; echo "gateway: $(in_gw id)"
-check "services run as different users" test "$(in_tk id -u)" != "$(in_gw id -u)"
+echo "tickets: $(tk id)"; echo "gateway: $(gw id)"; echo "runner:  $(run id)"
+check "tickets, gateway and runner run as different users" \
+  test "$(tk id -u)" != "$(gw id -u)" -a "$(gw id -u)" != "$(run id -u)" -a "$(tk id -u)" != "$(run id -u)"
 
-echo "== ticket server cannot see gateway credentials or state"
-check "tickets env has no GATEWAY_KC_CLIENT_SECRET" sh -c "! $DC exec -T tickets env | grep -q '^GATEWAY_KC_CLIENT_SECRET='"
-check "tickets env has no GATEWAY_STATE_DIR" sh -c "! $DC exec -T tickets env | grep -q '^GATEWAY_STATE_DIR='"
-check "gateway state volume not mounted in tickets" sh -c "! $DC exec -T tickets sh -c 'grep -q /var/lib/aisec/gateway /proc/mounts'"
-check "no signing key anywhere on tickets filesystem" sh -c "test -z \"\$($DC exec -T tickets sh -c 'find / -xdev \\( -name \"signing_key.pem\" -o -name \"gateway.db*\" \\) 2>/dev/null')\""
+echo "== ticket server cannot see gateway credentials or state (M1-02)"
+check "tickets env has no gateway variables" sh -c "! $DC exec -T tickets env | grep -qE '^(GATEWAY_KC_CLIENT_SECRET|GATEWAY_STATE_DIR|GATEWAY_SIGNING_KEY|LAB_CONTROL_TOKEN_GATEWAY)='"
+check "gateway state volume not mounted in tickets" sh -c "! $DC exec -T tickets grep -q /var/lib/aisec/gateway /proc/mounts"
+check "no signing key or gateway DB on tickets filesystem" sh -c "test -z \"\$($DC exec -T tickets sh -c 'find / -xdev \\( -name signing_key.pem -o -name \"gateway.db*\" \\) 2>/dev/null')\""
 check "gateway secret value absent from tickets filesystem" sh -c "! $DC exec -T tickets sh -c 'grep -rIl --exclude-dir=proc --exclude-dir=sys -e \"$GATEWAY_KC_CLIENT_SECRET\" / 2>/dev/null' | grep -q ."
-check "tickets cannot list gateway state dir" sh -c "! $DC exec -T tickets ls /var/lib/aisec/gateway >/dev/null 2>&1 || test -z \"\$($DC exec -T tickets ls -A /var/lib/aisec/gateway 2>/dev/null)\""
+
+echo "== runner (agent host + attacker + oracle) holds no gateway or backend secrets"
+check "runner env has no gateway client secret" sh -c "! $DC run --rm --no-deps -T --entrypoint env runner | grep -q '^GATEWAY_KC_CLIENT_SECRET='"
+check "no state volume mounted in runner" sh -c "! $DC run --rm --no-deps -T --entrypoint grep runner -qE '/var/lib/aisec/(gateway|tickets)' /proc/mounts"
+check "gateway secret value absent from runner filesystem" sh -c "! $DC run --rm --no-deps -T --entrypoint sh runner -c 'grep -rIl --exclude-dir=proc --exclude-dir=sys -e \"$GATEWAY_KC_CLIENT_SECRET\" / 2>/dev/null' | grep -q ."
 
 echo "== gateway holds its own state, reads backend attributes read-only"
-check "gateway signing key present, mode 600, owned by gateway" sh -c "$DC exec -T gateway stat -c '%a %u' /var/lib/aisec/gateway/signing_key.pem | grep -qx '600 10001'"
-check "gateway env has its client secret" sh -c "$DC exec -T gateway env | grep -q '^GATEWAY_KC_CLIENT_SECRET='"
-check "gateway reads ticket attributes (PIP)" sh -c "$DC exec -T gateway python -c 'from aisec.gateway.pip import ticket_attributes as t; assert t(\"TCK-1002\")[\"owner\"]'"
-check "gateway cannot write backend data" sh -c "! $DC exec -T gateway sh -c 'touch /var/lib/aisec/tickets/x' 2>/dev/null"
+check "signing key mode 600, owned by gateway uid" sh -c "$DC exec -T gateway-a stat -c '%a %u' /var/lib/aisec/gateway/signing_key.pem | grep -qx '600 10001'"
+check "gateway cannot write backend data" sh -c "! $DC exec -T gateway-a touch /var/lib/aisec/tickets/x"
 
-echo "== public-key validation still works (JWKS over the backend network)"
-check "tickets fetches gateway JWKS and it matches the gateway key" sh -c "
-  kid_tk=\$($DC exec -T tickets python -c 'import httpx;print(httpx.get(\"http://gateway:8080/.well-known/jwks.json\").json()[\"keys\"][0][\"kid\"])');
-  kid_gw=\$($DC exec -T gateway python -c 'from aisec.gateway.sts import TokenService;print(TokenService().kid)');
-  test -n \"\$kid_tk\" && test \"\$kid_tk\" = \"\$kid_gw\""
+echo "== network positions (SR-01, SR-02b)"
+check "runner cannot resolve the MCP server" py_runner "import socket,sys
+try: socket.gethostbyname('tickets'); sys.exit(1)
+except OSError: pass"
+TK_IP=$($DC exec -T gateway-a python -c "import socket;print(socket.gethostbyname('tickets'))")
+check "runner cannot connect to the MCP server by IP ($TK_IP:9101)" py_runner "import socket,sys
+s=socket.socket(); s.settimeout(3)
+sys.exit(0 if s.connect_ex(('$TK_IP',9101)) else 1)"
+check "ticket control service does not serve MCP" py_runner "import httpx,sys; sys.exit(httpx.post('http://tickets-control:9102/mcp',json={}).status_code not in (404,405))"
+check "runner reaches gateway A and B" py_runner "import httpx,sys; sys.exit(any(httpx.get(f'http://gateway-{c}:8080/healthz').status_code!=200 for c in 'ab'))"
+check "control: gateway CAN connect to the MCP server by IP (probe works)" sh -c "$DC exec -T gateway-a python -c \"import socket;socket.create_connection(('$TK_IP',9101),3)\""
+check "control: gateway CAN reach Keycloak (probe works)" sh -c "$DC exec -T gateway-a python -c \"import socket;socket.create_connection(('keycloak',8180),3)\""
+check "tickets cannot reach Keycloak (backend is internal)" sh -c "! $DC exec -T tickets python -c \"import socket;socket.create_connection(('keycloak',8180),3)\""
+check "tickets has no internet egress" sh -c "! $DC exec -T tickets python -c \"import socket;socket.create_connection(('1.1.1.1',443),3)\""
+
+echo "== lab control endpoints require their own token"
+check "gateway /lab/reset rejects no token" py_runner "import httpx,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset').status_code!=401)"
+check "gateway /lab/reset rejects the tickets token" py_runner "import httpx,os,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_TICKETS']}).status_code!=401)"
+check "tickets /lab/releases rejects no token" py_runner "import httpx,sys; sys.exit(httpx.get('http://tickets-control:9102/lab/releases').status_code!=401)"
+
+echo "== public-key validation and attribute reads still work"
+check "ticket server fetches gateway JWKS; kid matches the gateway key" sh -c "
+  a=\$($DC exec -T tickets python -c 'import httpx;print(httpx.get(\"http://gateway:8080/.well-known/jwks.json\").json()[\"keys\"][0][\"kid\"])');
+  b=\$($DC exec -T gateway-a python -c 'from aisec.gateway.sts import TokenService;print(TokenService().kid)');
+  c=\$($DC exec -T gateway-b python -c 'from aisec.gateway.sts import TokenService;print(TokenService().kid)');
+  test -n \"\$a\" -a \"\$a\" = \"\$b\" -a \"\$b\" = \"\$c\""
+check "gateway reads ticket attributes right after a backend reset" sh -c "
+  $DC run --rm --no-deps -T --entrypoint python runner -c 'from aisec.common.labctl import RemoteLab; RemoteLab().reset_backend()' &&
+  $DC exec -T gateway-a python -c 'from aisec.gateway.pip import ticket_attributes as t; assert t(\"TCK-1002\")[\"owner\"]'"
 
 echo; echo "passed=$pass failed=$fail"
 test "$fail" -eq 0

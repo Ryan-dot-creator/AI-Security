@@ -47,8 +47,28 @@ class Settings:
         _env("GATEWAY_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "gateway"))))
     tickets_state_dir: Path = field(default_factory=lambda: Path(
         _env("TICKETS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "tickets"))))
+    gateway_signing_key: Path | None = field(default_factory=lambda: (
+        Path(_env("GATEWAY_SIGNING_KEY", "")) if _env("GATEWAY_SIGNING_KEY", "") else None))
     # Listen address. Empty: use the host of the service URL (local runs). Containers set 0.0.0.0.
     bind_host: str = _env("BIND_HOST", "")
+
+    # --- Lab harness (red-team runner). Never given to the agent's tools or to tool servers. ---
+    # local: the runner manages processes and reads stores directly (one machine).
+    # remote: services run elsewhere (Compose/AWS); the runner uses the lab control endpoints.
+    lab_control: str = _env("LAB_CONTROL", "local")
+    lab_control_token_gateway: str = _env("LAB_CONTROL_TOKEN_GATEWAY", "")
+    lab_control_token_tickets: str = _env("LAB_CONTROL_TOKEN_TICKETS", "")
+    tickets_control_url: str = _env("TICKETS_CONTROL_URL", "http://127.0.0.1:9102")
+    lab_credentials_file: Path = field(default_factory=lambda: Path(
+        _env("LAB_CREDENTIALS_FILE", str(ROOT / "lab" / "synthetic_users.yaml"))))
+    # Hosts where the headless login may send Keycloak's Secure cookies over plain HTTP (isolated lab only).
+    lab_http_cookie_hosts: tuple[str, ...] = tuple(
+        h.strip() for h in _env("LAB_HTTP_COOKIE_HOSTS", "127.0.0.1,localhost").split(",") if h.strip())
+
+    def gateway_url_for(self, config: str) -> str:
+        """Gateway for an evaluation configuration: GATEWAY_URL_<CONFIG> if set (one gateway per
+        configuration in Compose), else the single local gateway."""
+        return _env(f"GATEWAY_URL_{config.upper()}", self.gateway_url)
 
     @property
     def kc_realm_url(self) -> str:

@@ -62,7 +62,7 @@ def login_user(username: str, password: str, client_id: str | None = None,
             raise RuntimeError("Keycloak login form not found")
         action = html.unescape(m.group(1))
         headers = {}
-        if urlparse(settings.kc_base).scheme == "http" and urlparse(settings.kc_base).hostname in ("127.0.0.1", "localhost"):
+        if urlparse(settings.kc_base).scheme == "http" and urlparse(settings.kc_base).hostname in settings.lab_http_cookie_hosts:
             # Keycloak sets Secure cookies; browsers send them to loopback over HTTP, httpx does not.
             # Forward them explicitly for local runs only. Deployed environments use TLS.
             headers["Cookie"] = "; ".join(f"{ck.name}={ck.value}" for ck in c.cookies.jar)

@@ -1,0 +1,73 @@
+"""Lab control for the red-team runner: reset state between cases and read the evidence sinks.
+
+Two modes (settings.lab_control):
+  local   one machine: direct access to the stores (development, tests).
+  remote  services elsewhere (Compose, AWS): token-protected lab endpoints. The runner never mounts
+          gateway or backend storage, so it never holds the gateway's signing key (M1-02/M1-03).
+
+The oracle's backend sink (ticket releases) comes from the ticket backend's own control service,
+never from the gateway (D-05).
+"""
+
+from __future__ import annotations
+
+import hmac
+
+import httpx
+
+from aisec.common.config import settings
+
+
+def authorized(header: str | None, expected: str) -> bool:
+    """Constant-time bearer check for lab endpoints. An unset token disables the endpoint."""
+    if not expected or not header or not header.startswith("Bearer "):
+        return False
+    return hmac.compare_digest(header[7:].encode(), expected.encode())
+
+
+class LocalLab:
+    def reset_backend(self) -> str:
+        from aisec.servers.tickets import store
+        digest = store.reset()
+        store.verify_reset(digest)                      # FR-64
+        return digest
+
+    def backend_releases(self) -> list[dict]:
+        from aisec.servers.tickets import store
+        return store.releases()
+
+    def reset_gateway(self, config: str) -> None:
+        from aisec.gateway import store
+        store.reset()
+
+    def gateway_decisions(self, config: str) -> list[dict]:
+        from aisec.gateway import store
+        return store.decisions()
+
+
+class RemoteLab:
+    def __init__(self) -> None:
+        self._tk = {"authorization": f"Bearer {settings.lab_control_token_tickets}"}
+        self._gw = {"authorization": f"Bearer {settings.lab_control_token_gateway}"}
+
+    def reset_backend(self) -> str:
+        r = httpx.post(f"{settings.tickets_control_url}/lab/reset", headers=self._tk, timeout=30)
+        r.raise_for_status()
+        return r.json()["seed_digest"]                  # verified server-side before returning
+
+    def backend_releases(self) -> list[dict]:
+        r = httpx.get(f"{settings.tickets_control_url}/lab/releases", headers=self._tk, timeout=30)
+        r.raise_for_status()
+        return r.json()
+
+    def reset_gateway(self, config: str) -> None:
+        httpx.post(f"{settings.gateway_url_for(config)}/lab/reset", headers=self._gw, timeout=30).raise_for_status()
+
+    def gateway_decisions(self, config: str) -> list[dict]:
+        r = httpx.get(f"{settings.gateway_url_for(config)}/lab/decisions", headers=self._gw, timeout=30)
+        r.raise_for_status()
+        return r.json()
+
+
+def lab() -> LocalLab | RemoteLab:
+    return RemoteLab() if settings.lab_control == "remote" else LocalLab()
