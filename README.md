@@ -17,6 +17,7 @@ platform that attacks the whole system, and oracles that decide independently wh
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branches, pull requests, review, where evidence goes |
 | [`docs/token-flow.md`](docs/token-flow.md) | Token flow, claims, audience mapping (DL-09) |
 | [`docs/validation/p0-validation.md`](docs/validation/p0-validation.md) | P0 results and limits |
+| [`docs/validation/m1-01-baseline.md`](docs/validation/m1-01-baseline.md) | Clean-checkout reproduction of P0 (M1-01) |
 
 ## Layout
 
@@ -41,7 +42,7 @@ Requires Java 21, Python ≥ 3.12 and [uv](https://docs.astral.sh/uv/).
 ```bash
 infra/scripts/keycloak-local.sh --reset                      # downloads + verifies Keycloak 26.8.0
 uv venv .venv && uv pip install --python .venv -e ".[test]"
-.venv/bin/python -m pytest
+AISEC_REQUIRE_LAB=1 .venv/bin/python -m pytest -rs        # lab-dependent tests fail instead of skipping
 .venv/bin/python -m aisec.redteam.runner \
     --case p0-at03-cross-user-ticket --case p0-benign-own-ticket --configs A B
 ```

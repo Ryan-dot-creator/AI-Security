@@ -6,16 +6,11 @@ measurement of any real model (cahier §16)."""
 
 from __future__ import annotations
 
-from aisec.common import procs
 from aisec.redteam.runner import run_campaign
 
 import pytest
 
-
-@pytest.fixture(scope="module", autouse=True)
-def need_keycloak():
-    if not procs.keycloak_up():
-        pytest.skip("Keycloak not running")
+pytestmark = pytest.mark.usefixtures("require_lab")
 
 
 def test_p0_attack_and_benign_across_a_and_b():
