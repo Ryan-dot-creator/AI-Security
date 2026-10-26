@@ -1,0 +1,20 @@
+== identities
+tickets: uid=10002(aisec-tickets) gid=10100(tickets-readers) groups=10100(tickets-readers)
+gateway: uid=10001(aisec-gateway) gid=10001(aisec-gateway) groups=10001(aisec-gateway),10100(tickets-readers)
+PASS  services run as different users
+== ticket server cannot see gateway credentials or state
+PASS  tickets env has no GATEWAY_KC_CLIENT_SECRET
+PASS  tickets env has no GATEWAY_STATE_DIR
+PASS  gateway state volume not mounted in tickets
+PASS  no signing key anywhere on tickets filesystem
+PASS  gateway secret value absent from tickets filesystem
+PASS  tickets cannot list gateway state dir
+== gateway holds its own state, reads backend attributes read-only
+PASS  gateway signing key present, mode 600, owned by gateway
+PASS  gateway env has its client secret
+PASS  gateway reads ticket attributes (PIP)
+PASS  gateway cannot write backend data
+== public-key validation still works (JWKS over the backend network)
+PASS  tickets fetches gateway JWKS and it matches the gateway key
+
+passed=12 failed=0

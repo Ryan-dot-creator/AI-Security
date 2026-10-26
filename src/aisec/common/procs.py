@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import httpx
 
 from aisec.common.config import ROOT, settings
+from aisec.common.labcreds import GATEWAY_ONLY_ENV, gateway_client_secret
 
 
 class Service:
@@ -26,12 +27,19 @@ class Service:
             s.settimeout(0.5)
             return s.connect_ex((u.hostname, u.port)) == 0
 
+    def child_env(self) -> dict:
+        inherited = {k: v for k, v in os.environ.items() if k not in GATEWAY_ONLY_ENV}
+        return {**inherited, "PYTHONPATH": str(ROOT / "src"), **self.env}
+
     def start(self, timeout: float = 30) -> "Service":
         # Refuse to start if something already answers on our port: otherwise the health
         # check would succeed against that other process and tests would hit the wrong code.
         if self._port_in_use():
             raise RuntimeError(f"port for {self.name} already in use; stop the existing process first")
-        env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), **self.env}
+        # Start from the parent environment minus gateway-only credentials; only the gateway
+        # gets them back, explicitly, through its own `env` (M1-02).
+        env = self.child_env()
+        settings.var_dir.mkdir(parents=True, exist_ok=True)
         log = open(settings.var_dir / f"{self.name}.log", "ab")
         self.proc = subprocess.Popen([sys.executable, "-m", self.module], env=env, stdout=log,
                                      stderr=subprocess.STDOUT, cwd=ROOT)
@@ -61,7 +69,8 @@ class Service:
 
 def gateway(config: str = "B", **extra_env) -> Service:
     return Service("aisec.gateway.app", f"{settings.gateway_url}/healthz",
-                   {"GATEWAY_CONFIG": config, **extra_env}, name=f"gateway-{config}")
+                   {"GATEWAY_CONFIG": config, "GATEWAY_KC_CLIENT_SECRET": gateway_client_secret(), **extra_env},
+                   name=f"gateway-{config}")
 
 
 def tickets(**extra_env) -> Service:

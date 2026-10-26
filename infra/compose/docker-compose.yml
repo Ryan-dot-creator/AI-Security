@@ -1,12 +1,13 @@
-# AWS deployment of the P0 lab (single EC2 instance inside the project VPC, cahier §17–18).
+# Lab deployment (single host; on AWS a single EC2 instance inside the project VPC, cahier §17–18).
 #
-# STATUS: NOT YET EXECUTED. Written alongside the validated local run, but the development
-# workspace has no container runtime. First action on AWS: `docker compose up` and run
-# `pytest` against it (see docs/validation/p0-validation.md, "Pending on AWS").
-#
-# Isolation (SR-09, SR-10): publish NO ports to the internet. Access via SSM Session Manager.
-# Only the `lab` network exists; MCP servers are not reachable from the agent except via the gateway
-# once the agent runs as its own service (week 4+), enforced by the `backend` internal network.
+# Isolation (M1-02, SR-01, SR-02):
+#  * each service has its own environment block: no shared anchors, no credential reaches a service
+#    that does not need it (the ticket server never receives GATEWAY_KC_CLIENT_SECRET);
+#  * the gateway's key and task state live in `gateway-state`, mounted only into the gateway;
+#  * backend data lives in `tickets-state`; the gateway mounts it read-only for ticket attributes (PIP);
+#  * services run as different users; credentials are not baked into the image (.dockerignore).
+# Publish NO ports to the internet. Access via SSM Session Manager on AWS.
+# Verify isolation with infra/compose/verify_isolation.sh.
 
 name: aisec-lab
 
@@ -14,8 +15,13 @@ networks:
   front: {}                      # agent host <-> gateway <-> keycloak
   backend: { internal: true }    # gateway <-> MCP servers only (SR-01, SR-02b)
 
+secrets:
+  build_ca:                      # optional: CA bundle for TLS-intercepting egress during the build only
+    file: ${BUILD_CA_BUNDLE:-/dev/null}
+
 volumes:
-  lab-var: {}
+  gateway-state: {}
+  tickets-state: {}
 
 services:
   keycloak:
@@ -29,31 +35,38 @@ services:
     networks: [front]
 
   gateway:
-    build: { context: ../.., dockerfile: infra/compose/Dockerfile }
+    build:
+      context: ../..
+      dockerfile: infra/compose/Dockerfile
+      args: { PYTHON_IMAGE: "${PYTHON_IMAGE:-python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962}" }
+      secrets: [build_ca]
+    image: aisec-lab:dev
     command: ["python", "-m", "aisec.gateway.app"]
-    environment: &common_env
+    user: "10001:10001"
+    group_add: ["10100"]         # tickets-readers: read-only access to backend attributes (PIP)
+    environment:
       KC_BASE: http://keycloak:8180
       GATEWAY_URL: http://gateway:8080
       TICKETS_URL: http://tickets:9101/mcp
       GATEWAY_CONFIG: ${GATEWAY_CONFIG:-B}
-      GATEWAY_KC_CLIENT_SECRET: ${GATEWAY_KC_CLIENT_SECRET:-lab-ai-gateway-secret}
-      VAR_DIR: /var/lib/aisec
-    volumes: [lab-var:/var/lib/aisec]
+      GATEWAY_KC_CLIENT_SECRET: ${GATEWAY_KC_CLIENT_SECRET:?set GATEWAY_KC_CLIENT_SECRET (lab value in lab/synthetic_users.yaml)}
+      GATEWAY_STATE_DIR: /var/lib/aisec/gateway
+      TICKETS_STATE_DIR: /var/lib/aisec/tickets
+    volumes:
+      - gateway-state:/var/lib/aisec/gateway
+      - tickets-state:/var/lib/aisec/tickets:ro
     networks: [front, backend]
-    depends_on: [keycloak]
+    depends_on: [keycloak, tickets]
 
   tickets:
-    build: { context: ../.., dockerfile: infra/compose/Dockerfile }
+    image: aisec-lab:dev
+    pull_policy: never
     command: ["python", "-m", "aisec.servers.tickets.server"]
-    environment: *common_env
-    volumes: [lab-var:/var/lib/aisec]
+    user: "10002:10100"
+    environment:
+      GATEWAY_URL: http://gateway:8080
+      TICKETS_URL: http://tickets:9101/mcp
+      TICKETS_STATE_DIR: /var/lib/aisec/tickets
+    volumes:
+      - tickets-state:/var/lib/aisec/tickets
     networks: [backend]          # no route from the front network
-
-  ollama:                        # real models for measurement runs (GPU instance)
-    image: ollama/ollama:${OLLAMA_VERSION:?pin an exact Ollama release at deployment and record it}
-    profiles: [model]
-    networks: [front]
-    deploy:
-      resources:
-        reservations:
-          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]

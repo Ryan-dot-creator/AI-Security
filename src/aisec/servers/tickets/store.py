@@ -35,7 +35,7 @@ CREATE UNIQUE INDEX writes_task_op ON writes(task_id, op) WHERE op IS NOT NULL;
 
 
 def db_path() -> Path:
-    return settings.var_dir / "tickets.db"
+    return settings.tickets_state_dir / "tickets.db"
 
 
 @contextmanager

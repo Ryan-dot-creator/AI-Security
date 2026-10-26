@@ -32,8 +32,8 @@ from aisec.common.config import settings
 
 class TokenService:
     def __init__(self, key_path: Path | None = None) -> None:
-        key_path = key_path or settings.var_dir / "gateway_signing_key.pem"
-        key_path.parent.mkdir(parents=True, exist_ok=True)
+        key_path = key_path or settings.gateway_state_dir / "signing_key.pem"
+        key_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if key_path.exists():
             self._key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
         else:
