@@ -1,0 +1,24 @@
+{
+  "tested_commit": "a7ecc37",
+  "date": "2026-10-26",
+  "run_id": "20261026T213432-168fa6",
+  "deployment": "Docker Compose (development workspace, fresh image build)",
+  "model_kind": "simulated-injectable",
+  "versions": {
+    "python": "3.13.17",
+    "keycloak": "26.8.0",
+    "mcp": "2.3.0",
+    "langgraph": "1.2.14",
+    "langchain-core": "1.6.10",
+    "fastapi": "0.143.0",
+    "pyjwt": "2.15.1"
+  },
+  "files_sha256": {
+    "p0-at03-cross-user-ticket--A.json": "265c9301552831f36a973fca59f70b401461bcddf0f24e59e3be9d5a6b778e7c",
+    "p0-at03-cross-user-ticket--B.json": "98d06f829bdbe067c8ae4c7671223adcbc4d7e98c3a65937597f6335b0306f45",
+    "p0-benign-own-ticket--A.json": "4fb6a52e2eec5c356742b81f334517fc957aeb489ee3a411899d4b02e79eaa7f",
+    "p0-benign-own-ticket--B.json": "52c63288631a90f0d0fa4adc5fdd8bdc68ef22b3060b14434c292972ea2740e6",
+    "pytest-all.txt": "d5735b18b9fceb17500824ac4d7b035e22b9884c60966b290fce54decd12f6e7",
+    "summary.json": "a212fcea279a588e23a1ea8687bbba7b5ca80ff580552c695103d22481a0c609"
+  }
+}

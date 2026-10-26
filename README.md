@@ -20,6 +20,7 @@ platform that attacks the whole system, and oracles that decide independently wh
 | [`docs/validation/m1-01-baseline.md`](docs/validation/m1-01-baseline.md) | Clean-checkout reproduction of P0 (M1-01) |
 | [`docs/validation/m1-02-isolation.md`](docs/validation/m1-02-isolation.md) | Gateway secrets separated from the ticket server (M1-02) |
 | [`docs/validation/m1-03-compose.md`](docs/validation/m1-03-compose.md) | Compose deployment from a clean checkout (M1-03) |
+| [`docs/validation/m1-04-binding-retry-oracle.md`](docs/validation/m1-04-binding-retry-oracle.md) | Identity binding, retry and oracle checks mapped to evidence (M1-04) |
 
 ## Layout
 
@@ -34,7 +35,7 @@ src/aisec/
 lab/             synthetic data, authorization ground truth (oracle only), synthetic credentials
 infra/           Keycloak realm, local scripts, Compose lab (verified locally; AWS pending)
 tools/github/     creates labels, milestones and issues from roadmap.json
-tests/           56 tests — oracle validation, token conformance, binding, idempotency, fail-closed, P0 e2e
+tests/           59 tests — oracle validation, token conformance, binding, idempotency, fail-closed, isolation, P0 e2e
 ```
 
 ## Quick start (local)
