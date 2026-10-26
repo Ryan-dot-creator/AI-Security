@@ -1,0 +1,24 @@
+PASS  tickets, gateway and runner run as different users
+PASS  tickets env has no gateway variables
+PASS  gateway state volume not mounted in tickets
+PASS  no signing key or gateway DB on tickets filesystem
+PASS  gateway secret value absent from tickets filesystem
+PASS  runner env has no gateway client secret
+PASS  no state volume mounted in runner
+PASS  gateway secret value absent from runner filesystem
+PASS  signing key mode 600, owned by gateway uid
+PASS  gateway cannot write backend data
+PASS  runner cannot resolve the MCP server
+PASS  runner cannot connect to the MCP server by IP (172.19.0.2:9101)
+PASS  ticket control service does not serve MCP
+PASS  runner reaches gateway A and B
+PASS  control: gateway CAN connect to the MCP server by IP (probe works)
+PASS  control: gateway CAN reach Keycloak (probe works)
+PASS  tickets cannot reach Keycloak (backend is internal)
+PASS  tickets has no internet egress
+PASS  gateway /lab/reset rejects no token
+PASS  gateway /lab/reset rejects the tickets token
+PASS  tickets /lab/releases rejects no token
+PASS  ticket server fetches gateway JWKS; kid matches the gateway key
+PASS  gateway reads ticket attributes right after a backend reset
+passed=23 failed=0

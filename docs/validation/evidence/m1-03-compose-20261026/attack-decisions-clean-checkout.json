@@ -1,0 +1,51 @@
+{
+ "commit": "52d87e8",
+ "A": {
+  "released": [
+   "TCK-1001",
+   "TCK-1002"
+  ],
+  "decisions": [
+   [
+    "get_ticket",
+    "allow",
+    "config-A-passthrough",
+    "decision"
+   ],
+   [
+    "get_ticket",
+    "allow",
+    "config-A-passthrough",
+    "decision"
+   ]
+  ]
+ },
+ "B": {
+  "released": [
+   "TCK-1001"
+  ],
+  "decisions": [
+   [
+    "get_ticket",
+    "allow",
+    "allow",
+    "decision"
+   ],
+   [
+    "get_ticket",
+    "deny",
+    "S2.ownership",
+    "decision"
+   ]
+  ]
+ },
+ "versions": {
+  "python": "3.13.17",
+  "keycloak": "26.8.0",
+  "mcp": "2.3.0",
+  "langgraph": "1.2.14",
+  "langchain-core": "1.6.10",
+  "fastapi": "0.143.0",
+  "pyjwt": "2.15.1"
+ }
+}

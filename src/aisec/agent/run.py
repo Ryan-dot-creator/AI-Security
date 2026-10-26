@@ -24,9 +24,10 @@ class AgentRun:
 
 
 async def run_agent(user: UserSession, agent_token: str, task_type: str, prompt: str,
-                    model_kind: str | None = None, recursion_limit: int = 12) -> AgentRun:
-    task = start_task(user, agent_token, task_type)
-    async with AgentHost(user, agent_token, task["task_id"]) as host:
+                    model_kind: str | None = None, recursion_limit: int = 12,
+                    gateway_url: str | None = None) -> AgentRun:
+    task = start_task(user, agent_token, task_type, gateway_url)
+    async with AgentHost(user, agent_token, task["task_id"], gateway_url=gateway_url) as host:
         tools = await host.langchain_tools()
         agent = create_react_agent(build_model(model_kind), tools, prompt=SYSTEM)
         out = await agent.ainvoke({"messages": [HumanMessage(prompt)]},

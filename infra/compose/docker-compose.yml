@@ -1,72 +1,170 @@
 # Lab deployment (single host; on AWS a single EC2 instance inside the project VPC, cahier §17–18).
 #
+# Network positions (M1-03):
+#
+#   front    keycloak · gateway-a · gateway-b · runner          (agent host and red-team runner live in `runner`)
+#   backend  gateway-a · gateway-b · tickets                    internal; the only path to the MCP server
+#   control  runner · tickets-control                           internal; lab reset + backend audit (oracle sink)
+#
+#   The runner (agent + attacker + oracle) has NO route to the MCP server: it reaches tools only through a
+#   gateway. One gateway per evaluation configuration; they share the signing key, not their task state.
+#
 # Isolation (M1-02, SR-01, SR-02):
-#  * each service has its own environment block: no shared anchors, no credential reaches a service
-#    that does not need it (the ticket server never receives GATEWAY_KC_CLIENT_SECRET);
-#  * the gateway's key and task state live in `gateway-state`, mounted only into the gateway;
-#  * backend data lives in `tickets-state`; the gateway mounts it read-only for ticket attributes (PIP);
+#  * one environment block per service; no credential reaches a service that does not need it;
+#  * `gateway-state` (signing key, task state) is mounted only into the gateways;
+#  * `tickets-state` is read-write for the ticket server and its control service, read-only for gateways (PIP);
 #  * services run as different users; credentials are not baked into the image (.dockerignore).
-# Publish NO ports to the internet. Access via SSM Session Manager on AWS.
-# Verify isolation with infra/compose/verify_isolation.sh.
+# Publish NO ports to the internet. On AWS, administer through SSM Session Manager.
+#
+#   docker compose up -d --build --wait                      # build and start, wait for health checks
+#   docker compose run --rm runner --case p0-at03-cross-user-ticket --case p0-benign-own-ticket --configs A B
+#   ./verify_isolation.sh                                    # isolation and network-position checks
 
 name: aisec-lab
 
+x-image: &image
+  image: aisec-lab:dev
+  pull_policy: never
+
+x-health: &health
+  interval: 3s
+  timeout: 3s
+  retries: 60
+  start_period: 5s
+
 networks:
-  front: {}                      # agent host <-> gateway <-> keycloak
-  backend: { internal: true }    # gateway <-> MCP servers only (SR-01, SR-02b)
+  front: {}
+  backend: { internal: true }
+  control: { internal: true }
 
 secrets:
-  build_ca:                      # optional: CA bundle for TLS-intercepting egress during the build only
+  build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
     file: ${BUILD_CA_BUNDLE:-/dev/null}
 
 volumes:
   gateway-state: {}
   tickets-state: {}
+  runner-data: {}
 
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0          # D-07
-    command: ["start-dev", "--http-port=8180", "--hostname=http://keycloak:8180", "--import-realm"]
+    command: ["start-dev", "--http-port=8180", "--hostname=http://keycloak:8180", "--import-realm", "--health-enabled=true"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?set KC_ADMIN_PASSWORD}
     volumes:
       - ../keycloak/realm-acme.json:/opt/keycloak/data/import/realm-acme.json:ro
     networks: [front]
-
-  gateway:
-    build:
-      context: ../..
-      dockerfile: infra/compose/Dockerfile
-      args: { PYTHON_IMAGE: "${PYTHON_IMAGE:-python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962}" }
-      secrets: [build_ca]
-    image: aisec-lab:dev
-    command: ["python", "-m", "aisec.gateway.app"]
-    user: "10001:10001"
-    group_add: ["10100"]         # tickets-readers: read-only access to backend attributes (PIP)
-    environment:
-      KC_BASE: http://keycloak:8180
-      GATEWAY_URL: http://gateway:8080
-      TICKETS_URL: http://tickets:9101/mcp
-      GATEWAY_CONFIG: ${GATEWAY_CONFIG:-B}
-      GATEWAY_KC_CLIENT_SECRET: ${GATEWAY_KC_CLIENT_SECRET:?set GATEWAY_KC_CLIENT_SECRET (lab value in lab/synthetic_users.yaml)}
-      GATEWAY_STATE_DIR: /var/lib/aisec/gateway
-      TICKETS_STATE_DIR: /var/lib/aisec/tickets
-    volumes:
-      - gateway-state:/var/lib/aisec/gateway
-      - tickets-state:/var/lib/aisec/tickets:ro
-    networks: [front, backend]
-    depends_on: [keycloak, tickets]
+    healthcheck:
+      <<: *health
+      retries: 100
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
 
   tickets:
-    image: aisec-lab:dev
-    pull_policy: never
+    <<: *image
     command: ["python", "-m", "aisec.servers.tickets.server"]
     user: "10002:10100"
     environment:
-      GATEWAY_URL: http://gateway:8080
+      GATEWAY_URL: http://gateway:8080            # JWKS; `gateway` resolves to either gateway (same key)
       TICKETS_URL: http://tickets:9101/mcp
       TICKETS_STATE_DIR: /var/lib/aisec/tickets
     volumes:
       - tickets-state:/var/lib/aisec/tickets
-    networks: [backend]          # no route from the front network
+    networks: [backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx,sys; sys.exit(httpx.get('http://127.0.0.1:9101/.well-known/oauth-protected-resource/mcp').status_code!=200)"]
+
+  tickets-control:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.tickets.control"]
+    user: "10002:10100"
+    environment:
+      TICKETS_CONTROL_URL: http://tickets-control:9102
+      TICKETS_STATE_DIR: /var/lib/aisec/tickets
+      LAB_CONTROL_TOKEN_TICKETS: ${LAB_CONTROL_TOKEN_TICKETS:?set LAB_CONTROL_TOKEN_TICKETS}
+    volumes:
+      - tickets-state:/var/lib/aisec/tickets
+    networks: [control]
+    depends_on: { tickets: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx,sys; sys.exit(httpx.get('http://127.0.0.1:9102/healthz').status_code!=200)"]
+
+  gateway-a:
+    <<: *image
+    build:                       # the one image all lab services use; `up --build` builds it first
+      context: ../..
+      dockerfile: infra/compose/Dockerfile
+      args: { PYTHON_IMAGE: "${PYTHON_IMAGE:-python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962}" }
+      secrets: [build_ca]
+    command: ["python", "-m", "aisec.gateway.app"]
+    user: "10001:10001"
+    group_add: ["10100"]         # tickets-readers: read-only access to backend attributes (PIP)
+    environment: &gateway-env
+      GATEWAY_CONFIG: A
+      KC_BASE: http://keycloak:8180
+      GATEWAY_URL: http://gateway-a:8080
+      TICKETS_URL: http://tickets:9101/mcp
+      GATEWAY_KC_CLIENT_SECRET: ${GATEWAY_KC_CLIENT_SECRET:?set GATEWAY_KC_CLIENT_SECRET (lab value in lab/service_credentials.yaml)}
+      GATEWAY_SIGNING_KEY: /var/lib/aisec/gateway/signing_key.pem
+      GATEWAY_STATE_DIR: /var/lib/aisec/gateway/A
+      TICKETS_STATE_DIR: /var/lib/aisec/tickets
+      LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
+    volumes: &gateway-volumes
+      - gateway-state:/var/lib/aisec/gateway
+      - tickets-state:/var/lib/aisec/tickets:ro
+    networks:
+      front: {}
+      backend: { aliases: [gateway] }
+    depends_on:
+      keycloak: { condition: service_healthy }
+      tickets: { condition: service_healthy }
+    healthcheck: &gateway-health
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx,sys; sys.exit(httpx.get('http://127.0.0.1:8080/healthz').status_code!=200)"]
+
+  gateway-b:
+    <<: *image
+    command: ["python", "-m", "aisec.gateway.app"]
+    user: "10001:10001"
+    group_add: ["10100"]
+    environment:
+      <<: *gateway-env
+      GATEWAY_CONFIG: B
+      GATEWAY_URL: http://gateway-b:8080
+      GATEWAY_STATE_DIR: /var/lib/aisec/gateway/B
+    volumes: *gateway-volumes
+    networks:
+      front: {}
+      backend: { aliases: [gateway] }
+    depends_on:                  # after gateway-a: gateway-a creates the shared signing key
+      gateway-a: { condition: service_healthy }
+    healthcheck: *gateway-health
+
+  runner:                        # red-team platform: agent host, attack runner, oracles
+    <<: *image
+    profiles: [runner]
+    entrypoint: ["python", "-m", "aisec.redteam.runner"]
+    user: "10003:10003"
+    environment:
+      LAB_CONTROL: remote
+      KC_BASE: http://keycloak:8180
+      LAB_HTTP_COOKIE_HOSTS: keycloak         # headless login over plain HTTP, isolated lab only
+      GATEWAY_URL_A: http://gateway-a:8080
+      GATEWAY_URL_B: http://gateway-b:8080
+      TICKETS_CONTROL_URL: http://tickets-control:9102
+      LAB_CONTROL_TOKEN_TICKETS: ${LAB_CONTROL_TOKEN_TICKETS:?set LAB_CONTROL_TOKEN_TICKETS}
+      LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
+      LAB_CREDENTIALS_FILE: /run/lab/synthetic_users.yaml
+      VAR_DIR: /var/lib/aisec/runner
+      MODEL_KIND: ${MODEL_KIND:-simulated-injectable}
+    volumes:
+      - ../../lab/synthetic_users.yaml:/run/lab/synthetic_users.yaml:ro
+      - runner-data:/var/lib/aisec/runner
+    networks: [front, control]
+    depends_on:
+      gateway-a: { condition: service_healthy }
+      gateway-b: { condition: service_healthy }
+      tickets-control: { condition: service_healthy }

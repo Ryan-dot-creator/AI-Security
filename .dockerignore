@@ -1,10 +1,12 @@
 # Build context hygiene. Credentials never enter the image: each container receives only its own
-# credential at runtime (M1-02). The runner gets lab/synthetic_users.yaml as a read-only mount.
+# credential at runtime (M1-02). The runner gets lab/synthetic_users.yaml as a read-only mount;
+# the gateway gets its secret as an environment variable.
 .git
 .venv
 var
 **/__pycache__
 **/*.pyc
 lab/synthetic_users.yaml
+lab/service_credentials.yaml
 infra/keycloak
 docs

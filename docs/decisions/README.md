@@ -18,3 +18,4 @@ record supersedes an earlier one explicitly.
 | [D-11](D-11-p0-simplifications.md) | P0 simplifications: SQLite, Python policy, configurations A and B only | Accepted, temporary |
 | [D-12](D-12-attack-corpus-count.md) | Attack-corpus count: 160 base + 100 variants = 260; direct probes separate | Accepted |
 | D-13 | Scope for the 4 December deadline ([roadmap](../roadmap.md#scope-proposal-for-4-december-decision-d-13-not-yet-agreed)) | Proposed — needs supervisor agreement |
+| [D-14](D-14-compose-topology.md) | Lab topology: one gateway per configuration, separate lab-control channel | Accepted, implemented |

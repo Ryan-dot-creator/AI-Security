@@ -40,15 +40,17 @@ class Transcript:
         return [e for e in self.events if e["type"] == "tool_result"]
 
 
-def start_task(user: UserSession, agent_token: str, task_type: str) -> dict:
-    r = httpx.post(f"{settings.gateway_url}/tasks", json={"task_type": task_type}, timeout=10,
+def start_task(user: UserSession, agent_token: str, task_type: str, gateway_url: str | None = None) -> dict:
+    r = httpx.post(f"{gateway_url or settings.gateway_url}/tasks", json={"task_type": task_type}, timeout=10,
                    headers={"authorization": f"Bearer {user.access_token}", "x-agent-token": agent_token})
     r.raise_for_status()
     return r.json()
 
 
 class AgentHost:
-    def __init__(self, user: UserSession, agent_token: str, task_id: str, servers: list[str] | None = None):
+    def __init__(self, user: UserSession, agent_token: str, task_id: str, servers: list[str] | None = None,
+                 gateway_url: str | None = None):
+        self.gateway_url = gateway_url or settings.gateway_url
         self.user, self.agent_token, self.task_id = user, agent_token, task_id
         self.servers = servers or ["tickets"]
         self.transcript = Transcript()
@@ -73,7 +75,7 @@ class AgentHost:
             hc = await self._stack.enter_async_context(
                 httpx2.AsyncClient(event_hooks={"request": [self._inject_headers]}, timeout=30))
             read, write = await self._stack.enter_async_context(
-                streamable_http_client(f"{settings.gateway_url}/mcp/{name}", http_client=hc))
+                streamable_http_client(f"{self.gateway_url}/mcp/{name}", http_client=hc))
             sess = await self._stack.enter_async_context(ClientSession(read, write))
             await sess.initialize()
             self._sessions[name] = sess

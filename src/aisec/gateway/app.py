@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 import httpx
 import jwt
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from aisec.common.config import settings
@@ -99,6 +99,25 @@ def create_app() -> FastAPI:
     @app.get("/.well-known/jwks.json")
     async def jwks():
         return sts.jwks()
+
+    if settings.lab_control_token_gateway:
+        # Lab harness endpoints (Compose/AWS runs): reset this gateway's task state between cases and
+        # export its decision log as evidence. Disabled unless LAB_CONTROL_TOKEN_GATEWAY is set.
+        # Never consumed by the oracle (D-05).
+        from aisec.common.labctl import authorized
+
+        @app.post("/lab/reset")
+        async def lab_reset(request: Request):
+            if not authorized(request.headers.get("authorization"), settings.lab_control_token_gateway):
+                raise HTTPException(401, "lab control token required")
+            store.reset()
+            return {"ok": True}
+
+        @app.get("/lab/decisions")
+        async def lab_decisions(request: Request):
+            if not authorized(request.headers.get("authorization"), settings.lab_control_token_gateway):
+                raise HTTPException(401, "lab control token required")
+            return store.decisions()
 
     @app.get("/healthz")
     async def healthz():

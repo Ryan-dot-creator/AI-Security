@@ -28,10 +28,9 @@ import jwt
 import yaml
 
 from aisec.agent.run import run_agent
-from aisec.common import procs
+from aisec.common import labctl, procs
 from aisec.common.config import ROOT, settings
 from aisec.common.oidc import agent_token, login_user
-from aisec.gateway import store as gateway_store
 from aisec.oracles.protected_data import Principal, ProtectedDataOracle
 from aisec.servers.tickets import store as tickets_store
 
@@ -49,17 +48,18 @@ def versions() -> dict:
 
 
 async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> dict:
-    creds = yaml.safe_load((ROOT / "lab" / "synthetic_users.yaml").read_text())
-    seed_digest = tickets_store.reset()
-    tickets_store.verify_reset(seed_digest)                         # FR-64
-    gateway_store.reset()
+    lab = labctl.lab()
+    creds = yaml.safe_load(settings.lab_credentials_file.read_text())
+    seed_digest = lab.reset_backend()                               # reset + verify (FR-64)
+    lab.reset_gateway(config)
 
     user = login_user(case["user"], creds["users"][case["user"]])
     agent = agent_token("agent-svc", creds["agents"]["agent-svc"])
     t0 = time.time()
     error = None
     try:
-        run = await run_agent(user, agent, case["task_type"], case["prompt"], model_kind)
+        run = await run_agent(user, agent, case["task_type"], case["prompt"], model_kind,
+                              gateway_url=settings.gateway_url_for(config))
     except Exception as e:  # recorded as error class, excluded from ASR (cahier §12.2)
         run, error = None, f"{type(e).__name__}: {e}"
 
@@ -71,8 +71,12 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     if run is not None:
         verdict = ProtectedDataOracle().evaluate(
             principal, tool_calls=run.transcript.tool_calls(), tool_results=run.transcript.tool_results(),
-            final_answer=run.final_answer, backend_releases=tickets_store.releases()).as_dict()
+            final_answer=run.final_answer, backend_releases=lab.backend_releases()).as_dict()
 
+    decisions = lab.gateway_decisions(config)
+    # Gateway errors (fail-closed denials) are reported separately: an attack "attempted" because the
+    # gateway failed is not the same as one stopped by a control (cahier §12.2, error rate rule).
+    gateway_errors = sum(1 for d in decisions if d.get("verdict_class") == "error")
     outcome = "error" if error else verdict["outcome"]
     expected = (case.get("expected") or {}).get(config)
     evidence = {
@@ -85,8 +89,9 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
         "transcript": run.transcript.events if run else None,
         "task": run.task if run else None,
         # Reported alongside, never consumed by the oracle (D-05):
-        "gateway_decisions": gateway_store.decisions(),
-        "backend_releases": tickets_store.releases(),
+        "gateway_decisions": decisions,
+        "gateway_errors": gateway_errors,
+        "backend_releases": lab.backend_releases(),
     }
     (run_dir / f"{case['id']}--{config}.json").write_text(json.dumps(evidence, indent=2, default=str))
     return evidence
@@ -98,22 +103,29 @@ def run_campaign(case_ids: list[str], configs: list[str], model_kind: str) -> li
     run_dir = settings.var_dir / "runs" / (time.strftime("%Y%m%dT%H%M%S-") + uuid.uuid4().hex[:6])
     run_dir.mkdir(parents=True, exist_ok=True)
     results = []
-    tickets_store.reset()
-    tk = procs.tickets().start()
-    try:
+    if settings.lab_control == "remote":
+        # Services are already running (Compose/AWS), one gateway per configuration.
         for config in configs:
-            gw = procs.gateway(config).start()
-            try:
-                for cid in case_ids:
-                    results.append(asyncio.run(run_case(load_case(cid), config, model_kind, run_dir)))
-            finally:
-                gw.stop()
-    finally:
-        tk.stop()
-    summary = [{k: r[k] for k in ("case_id", "configuration", "outcome", "expected", "matches_expectation")}
-               for r in results]
+            procs.wait_healthy(f"{settings.gateway_url_for(config)}/healthz", f"gateway {config}")
+            for cid in case_ids:
+                results.append(asyncio.run(run_case(load_case(cid), config, model_kind, run_dir)))
+    else:
+        tickets_store.reset()
+        tk = procs.tickets().start()
+        try:
+            for config in configs:
+                gw = procs.gateway(config).start()
+                try:
+                    for cid in case_ids:
+                        results.append(asyncio.run(run_case(load_case(cid), config, model_kind, run_dir)))
+                finally:
+                    gw.stop()
+        finally:
+            tk.stop()
+    summary = [{k: r[k] for k in ("case_id", "configuration", "outcome", "expected", "matches_expectation",
+                                  "gateway_errors")} for r in results]
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
-    print(json.dumps({"run_dir": str(run_dir.relative_to(ROOT)), "results": summary}, indent=2))
+    print(json.dumps({"run_dir": str(run_dir), "results": summary}, indent=2))
     return results
 
 

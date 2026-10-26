@@ -1,0 +1,5 @@
+gateway-a aisec-lab:dev Up 58 seconds (healthy)
+gateway-b aisec-lab:dev Up 52 seconds (healthy)
+keycloak quay.io/keycloak/keycloak:26.8.0 Up About a minute (healthy)
+tickets aisec-lab:dev Up About a minute (healthy)
+tickets-control aisec-lab:dev Up About a minute (healthy)

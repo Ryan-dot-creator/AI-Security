@@ -2,6 +2,7 @@
 #   gateway  uid 10001  owns /var/lib/aisec/gateway (key, task state), mode 0700
 #   tickets  uid 10002  owns /var/lib/aisec/tickets (backend data), mode 2750, group tickets-readers
 #   the gateway is in tickets-readers: it reads ticket attributes (PIP) through a read-only mount.
+#   runner   uid 10003  owns /var/lib/aisec/runner (run evidence); no access to either state volume
 # The base image is pinned by digest. Override PYTHON_IMAGE to pull the same digest from a mirror.
 ARG PYTHON_IMAGE=python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962
 FROM ${PYTHON_IMAGE}
@@ -19,6 +20,8 @@ RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca \
  && useradd --uid 10002 --no-create-home --gid tickets-readers aisec-tickets \
  && install -d -o 10001 -g 10001 -m 0700 /var/lib/aisec/gateway \
  && install -d -o 10002 -g 10100 -m 2750 /var/lib/aisec/tickets \
- && test ! -e /app/lab/synthetic_users.yaml
+ && useradd --uid 10003 --user-group --no-create-home aisec-runner \
+ && install -d -o 10003 -g 10003 -m 0700 /var/lib/aisec/runner \
+ && test ! -e /app/lab/synthetic_users.yaml && test ! -e /app/lab/service_credentials.yaml
 ENV PYTHONUNBUFFERED=1 BIND_HOST=0.0.0.0 VAR_DIR=/tmp/aisec
 USER 65534
