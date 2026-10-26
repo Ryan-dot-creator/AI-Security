@@ -1,8 +1,8 @@
-# Automated Red Teaming and Identity-Aware Runtime Protection for Enterprise AI Agents
+# Automated Red Teaming and Identity-Aware Runtime Protection for AI Agents
 
 Semester project, TEK-UP — Génie Informatique, Networking & Cybersecurity.
 
-An enterprise AI assistant, an identity-aware MCP security gateway in front of its tools, an automated red-team
+An AI assistant, an identity-aware MCP security gateway in front of its tools, an automated red-team
 platform that attacks the whole system, and oracles that decide independently whether each attack did damage.
 
 **Status: P0 walking skeleton — validated locally.** See [`docs/validation/p0-validation.md`](docs/validation/p0-validation.md).
@@ -13,6 +13,7 @@ platform that attacks the whole system, and oracles that decide independently wh
 |---|---|
 | [`docs/cahier-des-charges-v2.1.md`](docs/cahier-des-charges-v2.1.md) | Frozen requirements baseline (with decision log §18) |
 | [`docs/decisions/`](docs/decisions/README.md) | Decision records D-01 … D-11 |
+| [`docs/roadmap.md`](docs/roadmap.md) | Dated plan to the early-December deadline, scope proposal, cut line |
 | [`docs/token-flow.md`](docs/token-flow.md) | Token flow, claims, audience mapping (DL-09) |
 | [`docs/validation/p0-validation.md`](docs/validation/p0-validation.md) | P0 results and limits |
 

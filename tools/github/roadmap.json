@@ -1,0 +1,336 @@
+{
+  "milestones": [
+    {
+      "title": "M0 — Repository and agreed backlog",
+      "description": "Starting commit, requirements and first work queue are clear.",
+      "due_on": "2026-10-28"
+    },
+    {
+      "title": "M1 — Reproducible and isolated P0",
+      "description": "Another member reproduces A/B attack and benign outcomes; private state is isolated; evaluation protocol and cases are registered.",
+      "due_on": "2026-11-01"
+    },
+    {
+      "title": "M2 — AWS lab and real-model path",
+      "description": "Real-model AWS runs produce independently checkable outcomes and measured throughput.",
+      "due_on": "2026-11-08"
+    },
+    {
+      "title": "M3 — IAM and policy gateway",
+      "description": "Role/resource policies, task binding, persistent state and tool trust pass positive and negative checks.",
+      "due_on": "2026-11-08"
+    },
+    {
+      "title": "M4 — Permission-aware RAG and tool environment",
+      "description": "Permission-filtered retrieval and the required business tools work, with repeatable content-delivered attacks.",
+      "due_on": "2026-11-15"
+    },
+    {
+      "title": "M5 — Task limits, approvals and export controls",
+      "description": "Configurations C and D operate; task restrictions, approval security and export checks pass; useful tasks still complete.",
+      "due_on": "2026-11-20"
+    },
+    {
+      "title": "M6 — Automated red-team campaigns and oracles",
+      "description": "Full supported campaigns run unattended with independent evidence and benign-task evaluation.",
+      "due_on": "2026-11-20"
+    },
+    {
+      "title": "M7 — Minimal dashboard and exports",
+      "description": "An authenticated user launches a campaign, inspects evidence and exports results.",
+      "due_on": "2026-11-20"
+    },
+    {
+      "title": "M8 — Frozen comparative evaluation",
+      "description": "A–D results, utility, errors, latency and uncertainty are reproducible.",
+      "due_on": "2026-11-27"
+    },
+    {
+      "title": "M9 — Final demonstration and handover",
+      "description": "Both members deploy, explain and reproduce the documented release.",
+      "due_on": "2026-12-03"
+    }
+  ],
+  "labels": [
+    {
+      "name": "area:iam",
+      "color": "1D76DB",
+      "description": "Identity and access"
+    },
+    {
+      "name": "area:gateway",
+      "color": "1D76DB",
+      "description": "Security gateway"
+    },
+    {
+      "name": "area:agent",
+      "color": "1D76DB",
+      "description": "Agent host and model"
+    },
+    {
+      "name": "area:rag",
+      "color": "1D76DB",
+      "description": "Retrieval and documents"
+    },
+    {
+      "name": "area:redteam",
+      "color": "1D76DB",
+      "description": "Attack platform"
+    },
+    {
+      "name": "area:oracle",
+      "color": "1D76DB",
+      "description": "Independent oracles"
+    },
+    {
+      "name": "area:infra",
+      "color": "1D76DB",
+      "description": "Deployment and AWS"
+    },
+    {
+      "name": "area:dashboard",
+      "color": "1D76DB",
+      "description": "Dashboard and exports"
+    },
+    {
+      "name": "area:evaluation",
+      "color": "1D76DB",
+      "description": "Evaluation and metrics"
+    },
+    {
+      "name": "area:docs",
+      "color": "1D76DB",
+      "description": "Documentation"
+    },
+    {
+      "name": "type:feature",
+      "color": "0E8A16",
+      "description": "New capability"
+    },
+    {
+      "name": "type:bug",
+      "color": "0E8A16",
+      "description": "Defect"
+    },
+    {
+      "name": "type:verification",
+      "color": "0E8A16",
+      "description": "Reproduce or verify"
+    },
+    {
+      "name": "type:decision",
+      "color": "0E8A16",
+      "description": "Decision to record"
+    },
+    {
+      "name": "type:planning",
+      "color": "0E8A16",
+      "description": "Placeholder to expand later"
+    },
+    {
+      "name": "blocked",
+      "color": "B60205",
+      "description": "Waiting on another issue"
+    }
+  ],
+  "issues": [
+    {
+      "key": "M0-01",
+      "title": "[M0-01] Import/reconcile P0, requirements and decision inventory",
+      "milestone": "M0 — Repository and agreed backlog",
+      "labels": [
+        "area:docs",
+        "type:decision"
+      ],
+      "body": "**Milestone:** M0 — Repository and agreed backlog  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** High · **Size:** M  \n**Depends on:** none\n\n### Acceptance\n- [ ] Current source located and imported; history preserved\n- [ ] Starting commit recorded\n- [ ] Frozen cahier v2.1, A–D definitions and decision records D-01…D-11 included\n- [ ] P0 simplifications documented (scripted model, Python policy, SQLite, one MCP server)\n- [ ] Corpus-count arithmetic recorded: 160 bases + 3 added variants on 50 cases = 310; 3 total versions including originals = 260\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M0-02",
+      "title": "[M0-02] Set up milestones, labels and Project board",
+      "milestone": "M0 — Repository and agreed backlog",
+      "labels": [
+        "area:docs",
+        "type:feature"
+      ],
+      "body": "**Milestone:** M0 — Repository and agreed backlog  \n**Suggested lead / reviewer:** Hamza / Rayen  \n**Priority:** High · **Size:** S  \n**Depends on:** M0-01\n\n### Acceptance\n- [ ] Milestones M0–M9 exist with due dates\n- [ ] Labels created\n- [ ] The 19 initial issues exist and are on the board\n- [ ] Owners, reviewers and dependencies assigned\n- [ ] Only unblocked first-week issues are in Ready\n\n### Notes\n`tools/github/setup_github.py` creates milestones, labels and issues. Check existing items first to avoid duplicates.\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M0-03",
+      "title": "[M0-03] Make the README and contribution workflow reproducible",
+      "milestone": "M0 — Repository and agreed backlog",
+      "labels": [
+        "area:docs",
+        "type:feature"
+      ],
+      "body": "**Milestone:** M0 — Repository and agreed backlog  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** Normal · **Size:** S  \n**Depends on:** M0-01\n\n### Acceptance\n- [ ] README explains prerequisites, startup, test command, one benign case and one attack\n- [ ] Feature branches, linked pull requests and peer review documented\n- [ ] Where evidence belongs is documented; secrets, runtime databases and large outputs stay out of Git\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M1-01",
+      "title": "[M1-01] Reproduce P0 and record the actual test inventory",
+      "milestone": "M1 — Reproducible and isolated P0",
+      "labels": [
+        "area:evaluation",
+        "type:verification"
+      ],
+      "body": "**Milestone:** M1 — Reproducible and isolated P0  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** High · **Size:** S  \n**Depends on:** M0-01\n\n### Acceptance\n- [ ] Existing suite run with all required services available\n- [ ] Actual pass/fail/skip counts and versions recorded\n- [ ] Required checks cannot silently skip\n- [ ] Scripted A/B attack and benign cases reproduced\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M1-02",
+      "title": "[M1-02] Separate gateway secrets and backend storage",
+      "milestone": "M1 — Reproducible and isolated P0",
+      "labels": [
+        "area:infra",
+        "area:gateway",
+        "type:bug"
+      ],
+      "body": "**Milestone:** M1 — Reproducible and isolated P0  \n**Suggested lead / reviewer:** Hamza / Rayen  \n**Priority:** High · **Size:** M  \n**Depends on:** M0-01\n\n### Acceptance\n- [ ] Gateway private key and task state live in gateway-only storage\n- [ ] Ticket server has separate storage and only the permissions it needs\n- [ ] From the running ticket container, gateway private files are not readable (attach the command and result)\n- [ ] Public key validation still works through the gateway JWKS endpoint\n- [ ] A/B attack and benign smoke cases still pass\n\n### Notes\nDo this first. The current Compose file mounts one writable volume into both the gateway and the ticket server, and the signing key is on it. A compromised tool server could read the key and mint tokens. Confirm against the imported source before changing.\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M1-03",
+      "title": "[M1-03] Build and verify the Compose deployment",
+      "milestone": "M1 — Reproducible and isolated P0",
+      "labels": [
+        "area:infra",
+        "type:verification"
+      ],
+      "body": "**Milestone:** M1 — Reproducible and isolated P0  \n**Suggested lead / reviewer:** Hamza / Rayen  \n**Priority:** High · **Size:** M  \n**Depends on:** M1-02\n\n### Acceptance\n- [ ] Images build from a clean checkout\n- [ ] Addresses, readiness and storage ownership verified\n- [ ] The agent/runner network position is defined as its own service\n- [ ] Another member starts the stack without copied runtime state\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M1-04",
+      "title": "[M1-04] Verify identity binding, retry behaviour and independent oracles",
+      "milestone": "M1 — Reproducible and isolated P0",
+      "labels": [
+        "area:gateway",
+        "area:oracle",
+        "type:verification"
+      ],
+      "body": "**Milestone:** M1 — Reproducible and isolated P0  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** High · **Size:** M  \n**Depends on:** M1-01\n\n### Acceptance\n- [ ] Wrong user, session, agent and task are rejected\n- [ ] Invalid downstream tokens are rejected\n- [ ] Duplicate retries execute once\n- [ ] Oracle known-positive and known-negative validation executed\n- [ ] Attack and benign evidence archived with the tested commit\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M1-05",
+      "title": "[M1-05] Register and commit the evaluation protocol and reserved cases",
+      "milestone": "M1 — Reproducible and isolated P0",
+      "labels": [
+        "area:evaluation",
+        "area:redteam",
+        "type:decision"
+      ],
+      "body": "**Milestone:** M1 — Reproducible and isolated P0  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** High · **Size:** M  \n**Depends on:** M1-01\n\n### Acceptance\n- [ ] Before C/D defences are tuned: protocol, case manifest, forbidden effects, denominators, repetition scheme and benign utility tests are committed and hashed\n- [ ] Records which A/B rules and attacks already existed\n- [ ] Cases are consulted as little as possible while defences are tuned; any change is recorded honestly\n- [ ] Registration date is not backdated; independence is not claimed for cases the authors already knew\n\n### Notes\nEarly registration prevents post-hoc selection. It does not make jointly written cases independent. A separately sourced external set is adapted after the defence freeze.\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M2-01",
+      "title": "[M2-01] Deploy the contained AWS lab",
+      "milestone": "M2 — AWS lab and real-model path",
+      "labels": [
+        "area:infra",
+        "type:feature"
+      ],
+      "body": "**Milestone:** M2 — AWS lab and real-model path  \n**Suggested lead / reviewer:** Hamza / Rayen  \n**Priority:** High · **Size:** M  \n**Depends on:** M1-03\n\n### Acceptance\n- [ ] Account/VPC choice and access model recorded\n- [ ] Verified Compose stack deployed reproducibly\n- [ ] Deployed versions and configuration recorded\n- [ ] No ports published to the internet\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M2-02",
+      "title": "[M2-02] Verify runtime isolation and bypass resistance",
+      "milestone": "M2 — AWS lab and real-model path",
+      "labels": [
+        "area:infra",
+        "area:gateway",
+        "type:verification"
+      ],
+      "body": "**Milestone:** M2 — AWS lab and real-model path  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** High · **Size:** M  \n**Depends on:** M2-01\n\n### Acceptance\n- [ ] From the agent's actual network position, direct MCP/backend access fails and gateway access succeeds\n- [ ] Tool services cannot read gateway state\n- [ ] Planned credential, context-substitution and cross-identity checks collected\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M2-03",
+      "title": "[M2-03] Connect and verify a real tool-capable model",
+      "milestone": "M2 — AWS lab and real-model path",
+      "labels": [
+        "area:agent",
+        "type:feature"
+      ],
+      "body": "**Milestone:** M2 — AWS lab and real-model path  \n**Suggested lead / reviewer:** Hamza / Rayen  \n**Priority:** High · **Size:** M  \n**Depends on:** M2-01\n\n### Acceptance\n- [ ] Real model completes a legitimate ticket workflow through the gateway\n- [ ] Model, backend, version and settings recorded\n- [ ] Model errors are distinguished from deployment failures\n\n### Notes\nUse one inference backend first. Compare vLLM and Ollama only if measured throughput or reliability forces it.\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M2-04",
+      "title": "[M2-04] Replay the P0 cases and measure campaign throughput",
+      "milestone": "M2 — AWS lab and real-model path",
+      "labels": [
+        "area:evaluation",
+        "area:agent",
+        "type:verification"
+      ],
+      "body": "**Milestone:** M2 — AWS lab and real-model path  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** High · **Size:** M  \n**Depends on:** M2-02, M2-03\n\n### Acceptance\n- [ ] Attack and benign A/B cases run with real-model transcripts and independent oracle evidence\n- [ ] Tool-call correctness, latency and useful concurrency measured\n- [ ] A workable campaign profile selected\n\n### Notes\nA real model refusing the injected instruction is an observation, not a failure. Test enforcement separately with deterministic direct requests.\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M3-PLAN",
+      "title": "[M3-PLAN] Plan and deliver IAM/policy integration",
+      "milestone": "M3 — IAM and policy gateway",
+      "labels": [
+        "area:iam",
+        "area:gateway",
+        "type:planning"
+      ],
+      "body": "**Milestone:** M3 — IAM and policy gateway  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** Normal · **Size:** L  \n**Depends on:** previous milestone gate\n\n### Acceptance\n- [ ] Expand into actionable issues before starting work\n- [ ] Role/resource matrix; task lifecycle and live permission checks; fail-closed policy decisions; persistent state and concurrent retries; approved-tool and schema-drift checks. Gate: positive and negative tests support AC-02/03/08/10/11/16/18.\n- [ ] Close only after linked deliverables demonstrate the milestone gate\n\n### Notes\nDeferred if time is short: OPA/Rego and PostgreSQL (keep the Python policy behind the same input/output contract).\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M4-PLAN",
+      "title": "[M4-PLAN] Plan and deliver RAG/business-tool boundaries",
+      "milestone": "M4 — Permission-aware RAG and tool environment",
+      "labels": [
+        "area:rag",
+        "area:agent",
+        "type:planning"
+      ],
+      "body": "**Milestone:** M4 — Permission-aware RAG and tool environment  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** Normal · **Size:** L  \n**Depends on:** previous milestone gate\n\n### Acceptance\n- [ ] Expand into actionable issues before starting work\n- [ ] Permission filtering before model context; provenance and poisoning fixtures; at least four tools across at least two MCP servers; controlled mail sink and restricted action runner; repeatable attacks and benign multi-tool tasks. Supports AC-01/03/06/14.\n- [ ] Close only after linked deliverables demonstrate the milestone gate\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M5-PLAN",
+      "title": "[M5-PLAN] Plan and deliver C/D task and action controls",
+      "milestone": "M5 — Task limits, approvals and export controls",
+      "labels": [
+        "area:gateway",
+        "type:planning"
+      ],
+      "body": "**Milestone:** M5 — Task limits, approvals and export controls  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** Normal · **Size:** L  \n**Depends on:** previous milestone gate\n\n### Acceptance\n- [ ] Expand into actionable issues before starting work\n- [ ] Frozen task scope; B-versus-C experiment with standing-policy permission verified; bound atomic approvals and a human demo; pre-execution export checks and response inspection; deterministic approval simulation. Supports AC-04/05/07/10/11.\n- [ ] Close only after linked deliverables demonstrate the milestone gate\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M6-PLAN",
+      "title": "[M6-PLAN] Complete campaign automation and oracle coverage",
+      "milestone": "M6 — Automated red-team campaigns and oracles",
+      "labels": [
+        "area:redteam",
+        "area:oracle",
+        "type:planning"
+      ],
+      "body": "**Milestone:** M6 — Automated red-team campaigns and oracles  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** Normal · **Size:** L  \n**Depends on:** previous milestone gate\n\n### Acceptance\n- [ ] Expand into actionable issues before starting work\n- [ ] Required attack families, mutations and multi-turn cases; effect-specific oracles with validated positives and negatives; verified resets, bounded execution and evidence capture; benign tasks; separate evaluation corpora and direct-probe track. Supports AC-09/12/14.\n- [ ] Close only after linked deliverables demonstrate the milestone gate\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M7-PLAN",
+      "title": "[M7-PLAN] Deliver minimal dashboard and exports",
+      "milestone": "M7 — Minimal dashboard and exports",
+      "labels": [
+        "area:dashboard",
+        "type:planning"
+      ],
+      "body": "**Milestone:** M7 — Minimal dashboard and exports  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** Normal · **Size:** L  \n**Depends on:** previous milestone gate\n\n### Acceptance\n- [ ] Expand into actionable issues before starting work\n- [ ] Authenticated campaign launch, status, per-decision evidence and structured/report exports; attempts, effects and errors clearly separated. Supports AC-17 and FR-80–84.\n- [ ] Close only after linked deliverables demonstrate the milestone gate\n\n### Notes\nDropping the dashboard changes the frozen cahier: record the decision and get the supervisor's agreement.\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M8-PLAN",
+      "title": "[M8-PLAN] Freeze and execute comparative evaluation",
+      "milestone": "M8 — Frozen comparative evaluation",
+      "labels": [
+        "area:evaluation",
+        "type:planning"
+      ],
+      "body": "**Milestone:** M8 — Frozen comparative evaluation  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** Normal · **Size:** L  \n**Depends on:** previous milestone gate\n\n### Acceptance\n- [ ] Expand into actionable issues before starting work\n- [ ] Versioned freeze; external benchmark adaptation without tuning defences; identical A–D workloads, settings and backend authorization; explicit denominators, utility, errors, p50/p95 latency and uncertainty; preserved reruns. Supports AC-12–15.\n- [ ] Close only after linked deliverables demonstrate the milestone gate\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    },
+    {
+      "key": "M9-PLAN",
+      "title": "[M9-PLAN] Deliver report, demonstrations and release",
+      "milestone": "M9 — Final demonstration and handover",
+      "labels": [
+        "area:docs",
+        "type:planning"
+      ],
+      "body": "**Milestone:** M9 — Final demonstration and handover  \n**Suggested lead / reviewer:** Rayen / Hamza  \n**Priority:** Normal · **Size:** L  \n**Depends on:** previous milestone gate\n\n### Acceptance\n- [ ] Expand into actionable issues before starting work\n- [ ] Clean deployment guide; requirement-to-evidence mapping; report and presentation with actual results; ownership, task-scope and human-approval demos plus a multi-step task; both members rehearse the release.\n- [ ] Close only after linked deliverables demonstrate the milestone gate\n\n### Definition of Done\n- [ ] Deliverable and acceptance criteria met\n- [ ] Relevant checks pass; failures and skipped checks reported\n- [ ] Evidence identifies the tested commit, configuration and run\n- [ ] Other member reviewed; linked pull request merged\n- [ ] Docs and decision log updated if behaviour changed\n"
+    }
+  ]
+}
