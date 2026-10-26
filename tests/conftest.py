@@ -1,11 +1,13 @@
 """Shared fixtures for tests that need the live lab (Keycloak + gateway + tickets server).
 
 Keycloak must already be running (infra/scripts/keycloak-local.sh). Tests that need
-it are skipped otherwise, never silently passed.
+it are skipped otherwise, never silently passed. With AISEC_REQUIRE_LAB=1 a missing lab
+is a FAILURE instead of a skip: use it for every run whose result is reported (M1-01).
 """
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import httpx
@@ -21,10 +23,24 @@ from aisec.servers.tickets import store as tickets_store
 CREDS = yaml.safe_load((ROOT / "lab" / "synthetic_users.yaml").read_text())
 
 
+def require_keycloak() -> None:
+    """Skip (or, with AISEC_REQUIRE_LAB=1, fail) when the lab's identity provider is down."""
+    if procs.keycloak_up():
+        return
+    msg = "Keycloak not running — start it with infra/scripts/keycloak-local.sh"
+    if os.environ.get("AISEC_REQUIRE_LAB") == "1":
+        pytest.fail(msg + " (AISEC_REQUIRE_LAB=1: required checks may not be skipped)", pytrace=False)
+    pytest.skip(msg)
+
+
+@pytest.fixture(scope="module")
+def require_lab():
+    require_keycloak()
+
+
 @pytest.fixture(scope="module")
 def lab():
-    if not procs.keycloak_up():
-        pytest.skip("Keycloak not running — start it with infra/scripts/keycloak-local.sh")
+    require_keycloak()
     tickets_store.reset()
     gateway_store.reset()
     services = {"tickets": procs.tickets().start(), "gateway": procs.gateway("B").start()}

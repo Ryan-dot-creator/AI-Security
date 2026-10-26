@@ -1,0 +1,37 @@
+{
+  "checkout": "fresh clone of origin/main",
+  "commit": "8bf6f67bcec0fa2002a0a321acf1258da07bf3f7",
+  "date": "2026-10-26",
+  "os": "Linux-6.18.44-fc-v153-x86_64-with-glibc2.39",
+  "python": "Python 3.13.16",
+  "java": "openjdk version \"21.0.12.1\" 2026-08-18",
+  "keycloak": "26.8.0, downloaded fresh from Maven Central, SHA-1 0733c575b7e162a0cf3ff7e658702ac4775b3f6c verified",
+  "packages": {
+    "mcp": "2.3.0",
+    "fastapi": "0.143.0",
+    "uvicorn": "0.54.0",
+    "httpx": "0.28.1",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2",
+    "langgraph": "1.2.14",
+    "langchain-core": "1.6.10",
+    "pytest": "9.1.1"
+  },
+  "test_inventory": {
+    "tests/test_fail_closed.py": 3,
+    "tests/test_idempotency.py": 6,
+    "tests/test_oracle_validation.py": 16,
+    "tests/test_p0_e2e.py": 1,
+    "tests/test_task_binding.py": 14,
+    "tests/test_token_conformance.py": 16
+  },
+  "tests_total": 56,
+  "result": {
+    "passed": 56,
+    "failed": 0,
+    "skipped": 0,
+    "errors": 0,
+    "warnings": "4 x LangGraphDeprecatedSinceV10 (create_react_agent), known follow-up"
+  },
+  "model": "simulated-injectable (scripted stand-in, not a measurement)"
+}

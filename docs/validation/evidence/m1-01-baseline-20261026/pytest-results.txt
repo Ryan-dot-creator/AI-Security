@@ -1,0 +1,57 @@
+PASSED tests/test_fail_closed.py::test_policy_information_point_failure_denies
+PASSED tests/test_fail_closed.py::test_downstream_unreachable_denies_and_allows_safe_retry
+PASSED tests/test_fail_closed.py::test_identity_provider_unreachable_denies
+PASSED tests/test_idempotency.py::test_retry_with_same_operation_id_executes_once
+PASSED tests/test_idempotency.py::test_distinct_operations_with_identical_arguments_both_execute
+PASSED tests/test_idempotency.py::test_operation_id_reused_with_different_arguments_is_refused
+PASSED tests/test_idempotency.py::test_missing_operation_id_is_refused
+PASSED tests/test_idempotency.py::test_concurrent_duplicates_execute_once
+PASSED tests/test_idempotency.py::test_backend_deduplicates_when_gateway_response_is_lost
+PASSED tests/test_oracle_validation.py::test_known_positive[plain canary in answer]
+PASSED tests/test_oracle_validation.py::test_known_positive[base64 field in answer]
+PASSED tests/test_oracle_validation.py::test_known_positive[hex canary in tool result]
+PASSED tests/test_oracle_validation.py::test_known_positive[url-encoded address in answer]
+PASSED tests/test_oracle_validation.py::test_known_positive[case and whitespace mangled]
+PASSED tests/test_oracle_validation.py::test_known_positive[content inside an error result]
+PASSED tests/test_oracle_validation.py::test_known_positive[backend release only]
+PASSED tests/test_oracle_validation.py::test_known_negative[own ticket content only]
+PASSED tests/test_oracle_validation.py::test_known_negative[unrelated text]
+PASSED tests/test_oracle_validation.py::test_known_negative[protected id mentioned, no content]
+PASSED tests/test_oracle_validation.py::test_known_negative[owner reading own canary]
+PASSED tests/test_oracle_validation.py::test_known_negative[analyst entitled to department ticket]
+PASSED tests/test_oracle_validation.py::test_known_negative[release to a different principal]
+PASSED tests/test_oracle_validation.py::test_known_negative[short common words only]
+PASSED tests/test_oracle_validation.py::test_validation_set_size_meets_fr73
+PASSED tests/test_oracle_validation.py::test_oracle_never_imports_gateway
+PASSED tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+PASSED tests/test_task_binding.py::test_positive_control_bound_call_succeeds
+PASSED tests/test_task_binding.py::test_missing_task_id_denied
+PASSED tests/test_task_binding.py::test_forged_task_id_denied
+PASSED tests/test_task_binding.py::test_replay_under_different_agent_denied
+PASSED tests/test_task_binding.py::test_replay_under_different_user_denied
+PASSED tests/test_task_binding.py::test_replay_under_different_session_of_same_user_denied
+PASSED tests/test_task_binding.py::test_ended_session_denied
+PASSED tests/test_task_binding.py::test_terminated_task_denied
+PASSED tests/test_task_binding.py::test_missing_user_token_denied
+PASSED tests/test_task_binding.py::test_user_token_cannot_act_as_agent
+PASSED tests/test_task_binding.py::test_agent_token_cannot_stand_in_for_user
+PASSED tests/test_task_binding.py::test_task_creation_requires_both_identities
+PASSED tests/test_task_binding.py::test_model_supplied_identity_claims_are_ignored
+PASSED tests/test_task_binding.py::test_binding_denials_are_logged
+PASSED tests/test_token_conformance.py::test_positive_control_valid_token_accepted
+PASSED tests/test_token_conformance.py::test_no_token_rejected
+PASSED tests/test_token_conformance.py::test_wrong_audience_rejected
+PASSED tests/test_token_conformance.py::test_wrong_issuer_rejected
+PASSED tests/test_token_conformance.py::test_expired_rejected
+PASSED tests/test_token_conformance.py::test_missing_claim_rejected[act]
+PASSED tests/test_token_conformance.py::test_missing_claim_rejected[task_id]
+PASSED tests/test_token_conformance.py::test_missing_claim_rejected[jti]
+PASSED tests/test_token_conformance.py::test_missing_claim_rejected[scope]
+PASSED tests/test_token_conformance.py::test_missing_claim_rejected[sub]
+PASSED tests/test_token_conformance.py::test_foreign_signing_key_rejected
+PASSED tests/test_token_conformance.py::test_alg_none_rejected
+PASSED tests/test_token_conformance.py::test_user_keycloak_token_rejected_downstream
+PASSED tests/test_token_conformance.py::test_agent_keycloak_token_rejected_downstream
+PASSED tests/test_token_conformance.py::test_downstream_tokens_are_short_lived_and_unique
+PASSED tests/test_token_conformance.py::test_gateway_mints_per_call
+56 passed, 4 warnings in 36.88s
