@@ -19,6 +19,7 @@ import jwt
 import yaml
 
 from aisec.common.config import ROOT, settings
+from aisec.common.labcreds import gateway_client_secret
 from aisec.common.oidc import agent_token, login_user
 
 TE = "urn:ietf:params:oauth:grant-type:token-exchange"
@@ -53,7 +54,7 @@ def main() -> None:
         alice = login_user("alice", creds["users"]["alice"])
         agent = agent_token("agent-svc", creds["agents"]["agent-svc"])
         common = {"grant_type": TE, "client_id": settings.gateway_kc_client_id,
-                  "client_secret": settings.gateway_kc_client_secret, "subject_token": alice.access_token,
+                  "client_secret": gateway_client_secret(), "subject_token": alice.access_token,
                   "subject_token_type": AT, "requested_token_type": AT}
         cases = {
             "resource_indicator_only": {"resource": TARGET},

@@ -112,7 +112,15 @@ def build_server() -> MCPServer:
 
 
 def app():
-    return build_server().streamable_http_app(json_response=True, stateless_http=True, host="127.0.0.1")
+    # DNS-rebinding protection stays on, with the server's own address allowed (it is reached by name in
+    # containers, e.g. Host: tickets:9101, which the SDK's localhost-only default would reject).
+    from urllib.parse import urlparse
+    from mcp.server.transport_security import TransportSecuritySettings
+    u = urlparse(settings.tickets_url)
+    hosts = sorted({f"{u.hostname}:{u.port}", f"127.0.0.1:{u.port}", f"localhost:{u.port}"})
+    security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts,
+                                         allowed_origins=[f"http://{h}" for h in hosts])
+    return build_server().streamable_http_app(json_response=True, stateless_http=True, transport_security=security)
 
 
 def main() -> None:
@@ -121,7 +129,7 @@ def main() -> None:
         store.reset()
     from urllib.parse import urlparse
     u = urlparse(settings.tickets_url)
-    uvicorn.run(app(), host=u.hostname, port=u.port, log_level="warning")
+    uvicorn.run(app(), host=settings.bind_host or u.hostname, port=u.port, log_level="warning")
 
 
 if __name__ == "__main__":

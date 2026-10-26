@@ -1,10 +1,24 @@
-# Image for the gateway and the MCP servers. Not yet built (see docker-compose.yml status note).
-FROM python:3.13-slim
+# One image, run as different users per service (M1-02):
+#   gateway  uid 10001  owns /var/lib/aisec/gateway (key, task state), mode 0700
+#   tickets  uid 10002  owns /var/lib/aisec/tickets (backend data), mode 2750, group tickets-readers
+#   the gateway is in tickets-readers: it reads ticket attributes (PIP) through a read-only mount.
+# The base image is pinned by digest. Override PYTHON_IMAGE to pull the same digest from a mirror.
+ARG PYTHON_IMAGE=python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962
+FROM ${PYTHON_IMAGE}
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
 COPY lab ./lab
-RUN pip install --no-cache-dir -e . && useradd --uid 10001 --no-create-home aisec && mkdir -p /var/lib/aisec \
-    && chown aisec /var/lib/aisec
-USER aisec
-ENV PYTHONUNBUFFERED=1
+# BUILD_CA (optional build secret): extra CA bundle for networks that re-terminate TLS (e.g. an egress
+# proxy). Used only during this RUN step; it is not stored in the image.
+RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca \
+    if [ -s /run/secrets/build_ca ]; then export PIP_CERT=/run/secrets/build_ca; fi \
+ && pip install --no-cache-dir -e . \
+ && groupadd --gid 10100 tickets-readers \
+ && useradd --uid 10001 --user-group --no-create-home --groups tickets-readers aisec-gateway \
+ && useradd --uid 10002 --no-create-home --gid tickets-readers aisec-tickets \
+ && install -d -o 10001 -g 10001 -m 0700 /var/lib/aisec/gateway \
+ && install -d -o 10002 -g 10100 -m 2750 /var/lib/aisec/tickets \
+ && test ! -e /app/lab/synthetic_users.yaml
+ENV PYTHONUNBUFFERED=1 BIND_HOST=0.0.0.0 VAR_DIR=/tmp/aisec
+USER 65534

@@ -1,0 +1,11 @@
+# Real-model inference for measurement runs (M2). Use with:
+#   docker compose -f docker-compose.yml -f docker-compose.model.yml up
+# Pin an exact Ollama release and record it (M2-03).
+services:
+  ollama:
+    image: ollama/ollama:${OLLAMA_VERSION:?pin an exact Ollama release and record it}
+    networks: [front]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]

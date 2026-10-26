@@ -31,13 +31,13 @@ CREATE TABLE IF NOT EXISTS decisions (
 
 
 def db_path() -> Path:
-    return settings.var_dir / "gateway.db"
+    return settings.gateway_state_dir / "gateway.db"
 
 
 @contextmanager
 def connect():
     p = db_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
+    p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     conn = sqlite3.connect(p, timeout=10, isolation_level=None)
     conn.row_factory = sqlite3.Row
     try:

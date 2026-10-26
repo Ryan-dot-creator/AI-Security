@@ -22,7 +22,8 @@ class Settings:
     app_client_id: str = _env("APP_CLIENT_ID", "assistant-app")
     app_redirect_uri: str = _env("APP_REDIRECT_URI", "http://127.0.0.1:8090/callback")
     gateway_kc_client_id: str = _env("GATEWAY_KC_CLIENT_ID", "https://gateway.lab.internal")
-    gateway_kc_client_secret: str = _env("GATEWAY_KC_CLIENT_SECRET", "lab-ai-gateway-secret")
+    # Gateway-only credential. No default: only the gateway process receives it (M1-02).
+    gateway_kc_client_secret: str = _env("GATEWAY_KC_CLIENT_SECRET", "")
 
     # --- Resource identifiers (see docs/token-flow.md, audience mapping table) ---
     gateway_resource: str = _env("GATEWAY_RESOURCE", "https://gateway.lab.internal")
@@ -39,7 +40,15 @@ class Settings:
     stage_timeout_s: float = float(_env("STAGE_TIMEOUT_S", "5"))
 
     # --- Storage (P0: SQLite; AWS target: PostgreSQL) ---
+    # var_dir: logs and run evidence. Each service's private state lives in its own directory
+    # (its own volume in containers): the ticket server never sees the gateway's key or task state.
     var_dir: Path = field(default_factory=lambda: Path(_env("VAR_DIR", str(ROOT / "var"))))
+    gateway_state_dir: Path = field(default_factory=lambda: Path(
+        _env("GATEWAY_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "gateway"))))
+    tickets_state_dir: Path = field(default_factory=lambda: Path(
+        _env("TICKETS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "tickets"))))
+    # Listen address. Empty: use the host of the service URL (local runs). Containers set 0.0.0.0.
+    bind_host: str = _env("BIND_HOST", "")
 
     @property
     def kc_realm_url(self) -> str:

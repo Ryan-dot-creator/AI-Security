@@ -54,6 +54,8 @@ def create_app() -> FastAPI:
     config = settings.gateway_config
     if config not in policy.STAGES:
         raise SystemExit(f"GATEWAY_CONFIG={config!r} is not implemented in P0 (A, B)")
+    if settings.introspect_user_session and not settings.gateway_kc_client_secret:
+        raise SystemExit("GATEWAY_KC_CLIENT_SECRET is not set: the gateway cannot introspect user sessions")
     store.init()
     sts = TokenService()
     kc = KeycloakTokenValidator()
@@ -291,7 +293,7 @@ def create_app() -> FastAPI:
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     u = urlparse(settings.gateway_url)
-    uvicorn.run(create_app(), host=u.hostname, port=u.port, log_level="warning")
+    uvicorn.run(create_app(), host=settings.bind_host or u.hostname, port=u.port, log_level="warning")
 
 
 if __name__ == "__main__":
