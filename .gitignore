@@ -5,3 +5,8 @@ __pycache__/
 *.egg-info/
 var/
 infra/compose/lab.env
+
+# Plaintext of the sealed evaluation set must never be committed
+preregistered-v*/
+*.tar.gz
+!evaluation/sealed/*.enc

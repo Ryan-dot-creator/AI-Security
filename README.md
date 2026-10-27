@@ -12,7 +12,8 @@ platform that attacks the whole system, and oracles that decide independently wh
 | Document | Purpose |
 |---|---|
 | [`docs/cahier-des-charges-v2.1.md`](docs/cahier-des-charges-v2.1.md) | Frozen requirements baseline (with decision log §18) |
-| [`docs/decisions/`](docs/decisions/README.md) | Decision records D-01 … D-14 |
+| [`docs/decisions/`](docs/decisions/README.md) | Decision records D-01 … D-15 |
+| [`docs/evaluation/protocol-v1.md`](docs/evaluation/protocol-v1.md) | Registered evaluation protocol; sealed pre-registered set; lab environment spec |
 | [`docs/roadmap.md`](docs/roadmap.md) | Dated plan to the early-December deadline, scope proposal, cut line |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branches, pull requests, review, where evidence goes |
 | [`docs/token-flow.md`](docs/token-flow.md) | Token flow, claims, audience mapping (DL-09) |
@@ -35,6 +36,8 @@ src/aisec/
 lab/             synthetic data, authorization ground truth (oracle only), synthetic credentials
 infra/           Keycloak realm, local scripts, Compose lab (verified locally; AWS pending)
 tools/github/     creates labels, milestones and issues from roadmap.json
+tools/evaluation/ verify or open the sealed pre-registered set
+evaluation/sealed/ encrypted pre-registered evaluation set (never commit plaintext)
 tests/           59 tests — oracle validation, token conformance, binding, idempotency, fail-closed, isolation, P0 e2e
 ```
 
