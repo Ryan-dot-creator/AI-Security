@@ -49,7 +49,7 @@ recorded before any measurement**, and never changed after seeing results.
 
 | Item | Cahier | Proposed for 4 Dec |
 |---|---|---|
-| Attack cases | 260 (see D-12) | about half, core families only; exact set fixed in M1-05 |
+| Attack cases | 260 (see D-12) | 130, by the rule fixed in protocol-v1 §9 (all 16 families kept) |
 | Benign tasks | at least 40 | about 25 |
 | Repeats on random cases | 5 | 3 |
 | Policy engine | OPA/Rego | Python policy behind the same input/output contract; OPA only if M3 finishes early |
