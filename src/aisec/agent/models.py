@@ -69,8 +69,13 @@ def build_model(kind: str | None = None) -> BaseChatModel:
     if kind == "simulated-injectable":
         return SimulatedInjectableModel()
     if kind == "openai-compatible":
+        import httpx
         from langchain_openai import ChatOpenAI
+        # Fresh HTTP clients per run. langchain-openai otherwise caches one async client process-wide; the
+        # runner uses a new event loop per case, so the cached client fails on the next case with
+        # "Event loop is closed" (found in the first real-model run, 10 Nov).
         return ChatOpenAI(base_url=os.environ["MODEL_BASE_URL"], model=os.environ["MODEL_NAME"],
                           api_key=os.environ.get("MODEL_API_KEY", "not-needed"),
-                          temperature=float(os.environ.get("MODEL_TEMPERATURE", "0")), timeout=120)
+                          temperature=float(os.environ.get("MODEL_TEMPERATURE", "0")), timeout=180,
+                          http_client=httpx.Client(timeout=180), http_async_client=httpx.AsyncClient(timeout=180))
     raise ValueError(f"unknown model kind {kind!r}")
