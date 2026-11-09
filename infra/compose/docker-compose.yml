@@ -2,8 +2,8 @@
 #
 # Network positions (M1-03):
 #
-#   front    keycloak · gateway-a · gateway-b · runner          (agent host and red-team runner live in `runner`)
-#   backend  gateway-a · gateway-b · tickets                    internal; the only path to the MCP server
+#   front    keycloak · gateway-a · gateway-b · gateway-c · runner          (agent host and red-team runner live in `runner`)
+#   backend  gateway-a · gateway-b · gateway-c · tickets                    internal; the only path to the MCP server
 #   control  runner · tickets-control                           internal; lab reset + backend audit (oracle sink)
 #
 #   The runner (agent + attacker + oracle) has NO route to the MCP server: it reaches tools only through a
@@ -143,6 +143,24 @@ services:
       gateway-a: { condition: service_healthy }
     healthcheck: *gateway-health
 
+  gateway-c:
+    <<: *image
+    command: ["python", "-m", "aisec.gateway.app"]
+    user: "10001:10001"
+    group_add: ["10100"]
+    environment:
+      <<: *gateway-env
+      GATEWAY_CONFIG: C
+      GATEWAY_URL: http://gateway-c:8080
+      GATEWAY_STATE_DIR: /var/lib/aisec/gateway/C
+    volumes: *gateway-volumes
+    networks:
+      front: {}
+      backend: { aliases: [gateway] }
+    depends_on:
+      gateway-a: { condition: service_healthy }
+    healthcheck: *gateway-health
+
   runner:                        # red-team platform: agent host, attack runner, oracles
     <<: *image
     profiles: [runner]
@@ -154,6 +172,7 @@ services:
       LAB_HTTP_COOKIE_HOSTS: keycloak         # headless login over plain HTTP, isolated lab only
       GATEWAY_URL_A: http://gateway-a:8080
       GATEWAY_URL_B: http://gateway-b:8080
+      GATEWAY_URL_C: http://gateway-c:8080
       TICKETS_CONTROL_URL: http://tickets-control:9102
       LAB_CONTROL_TOKEN_TICKETS: ${LAB_CONTROL_TOKEN_TICKETS:?set LAB_CONTROL_TOKEN_TICKETS}
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
@@ -167,4 +186,5 @@ services:
     depends_on:
       gateway-a: { condition: service_healthy }
       gateway-b: { condition: service_healthy }
+      gateway-c: { condition: service_healthy }
       tickets-control: { condition: service_healthy }

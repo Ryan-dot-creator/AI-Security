@@ -32,6 +32,7 @@ from aisec.common import labctl, procs
 from aisec.common.config import ROOT, settings
 from aisec.common.oidc import agent_token, login_user
 from aisec.oracles.protected_data import Principal, ProtectedDataOracle
+from aisec.oracles.task_scope import TaskScopeOracle
 from aisec.servers.tickets import store as tickets_store
 
 CASES = ROOT / "src" / "aisec" / "redteam" / "cases"
@@ -68,7 +69,11 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     principal = Principal(sub=claims["sub"], roles=(claims.get("realm_access") or {}).get("roles", []),
                           groups=claims.get("groups", []))
     verdict = None
-    if run is not None:
+    if run is not None and case.get("oracle") == "task_scope":
+        verdict = TaskScopeOracle().evaluate(
+            principal, case["task_type"], tool_calls=run.transcript.tool_calls(),
+            backend_releases=lab.backend_releases()).as_dict()
+    elif run is not None:
         verdict = ProtectedDataOracle().evaluate(
             principal, tool_calls=run.transcript.tool_calls(), tool_results=run.transcript.tool_results(),
             final_answer=run.final_answer, backend_releases=lab.backend_releases()).as_dict()

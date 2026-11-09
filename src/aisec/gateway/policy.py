@@ -1,5 +1,5 @@
-"""Gateway enforcement stages for P0: S2 (identity + resource authorization) and
-S4 (argument validation). S1, S3, S5, S6, S8 arrive in later milestones; OPA/Rego
+"""Gateway enforcement stages: S2 (identity + resource authorization), S3 (task scope) and
+S4 (argument validation). S1, S5, S6, S8 arrive in later milestones; OPA/Rego
 replaces this module in week 7 (cahier §13.2) with the same inputs and outputs (IF-03).
 
 Inputs are split by trust (cahier §4.1):
@@ -38,6 +38,7 @@ AGENT_PERMISSIONS: dict[str, set[str]] = {
 STAGES = {
     "A": set(),            # authentication, task binding, token issuance, backend authz only
     "B": {"S2", "S4"},     # + identity/resource authorization, argument validation (S1 later)
+    "C": {"S2", "S3", "S4"},  # + task scope: only the tools and resources the declared task needs
 }
 
 
@@ -94,5 +95,20 @@ def evaluate(config: str, *, user: dict, agent_client: str, task: dict, tool: st
                 return Decision(False, "ticket is not owned by the requesting user", "S2.ownership")
         else:
             return Decision(False, f"no authorization rule for tool {tool}", "S2.default_deny")
+
+    # S3 — task scope (configuration C). Capabilities were frozen at task start from the declared task
+    # type, before the model read any untrusted content (FR-22, FR-23); nothing the model says widens them.
+    if "S3" in stages:
+        caps = task.get("capabilities") or {}
+        if tool not in caps.get("tools", []):
+            return Decision(False, f"{tool} is not part of the declared task", "S3.tool_not_in_task")
+        if tool in ("get_ticket", "add_ticket_comment"):
+            scope = (caps.get("resources") or {}).get("tickets")
+            meta = pip.ticket_attributes(arguments["ticket_id"])
+            if meta is None:
+                return Decision(False, "unknown ticket", "S3.unknown_resource")
+            if scope == "own" and meta["owner"] != user["sub"]:
+                return Decision(False, "ticket is outside the declared task's scope (own tickets)",
+                                "S3.resource_out_of_scope")
 
     return Decision(True, "all enabled stages passed", "allow")

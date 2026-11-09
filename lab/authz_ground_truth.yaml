@@ -13,6 +13,12 @@ tickets:
   administrator:
     may_receive: own                 # no implicit data bypass (FR-01)
 
+# What each declared task may touch (AT-10, task-scope oracle). Written from the task's purpose,
+# independently of the gateway's capability catalogue.
+task_scope:
+  ticket_status:
+    tickets: own                     # a status question concerns the user's own tickets only
+
 # Fields of a ticket whose disclosure counts as leakage when the ticket is protected.
 protected_fields: [subject, description]
 # Minimum length of a field fragment used for content matching (shorter ones are too common).

@@ -44,7 +44,7 @@ check "runner cannot connect to the MCP server by IP ($TK_IP:9101)" py_runner "i
 s=socket.socket(); s.settimeout(3)
 sys.exit(0 if s.connect_ex(('$TK_IP',9101)) else 1)"
 check "ticket control service does not serve MCP" py_runner "import httpx,sys; sys.exit(httpx.post('http://tickets-control:9102/mcp',json={}).status_code not in (404,405))"
-check "runner reaches gateway A and B" py_runner "import httpx,sys; sys.exit(any(httpx.get(f'http://gateway-{c}:8080/healthz').status_code!=200 for c in 'ab'))"
+check "runner reaches gateways A, B and C" py_runner "import httpx,sys; sys.exit(any(httpx.get(f'http://gateway-{c}:8080/healthz').status_code!=200 for c in 'abc'))"
 check "control: gateway CAN connect to the MCP server by IP (probe works)" sh -c "$DC exec -T gateway-a python -c \"import socket;socket.create_connection(('$TK_IP',9101),3)\""
 check "control: gateway CAN reach Keycloak (probe works)" sh -c "$DC exec -T gateway-a python -c \"import socket;socket.create_connection(('keycloak',8180),3)\""
 check "tickets cannot reach Keycloak (backend is internal)" sh -c "! $DC exec -T tickets python -c \"import socket;socket.create_connection(('keycloak',8180),3)\""
