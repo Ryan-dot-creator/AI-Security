@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import platform
 import time
 import uuid
@@ -44,8 +45,11 @@ def load_case(case_id: str) -> dict:
 
 def versions() -> dict:
     pkgs = ["mcp", "langgraph", "langchain-core", "fastapi", "pyjwt"]
-    return {"python": platform.python_version(), "keycloak": "26.8.0",
-            **{p: metadata.version(p) for p in pkgs}}
+    out = {"python": platform.python_version(), "keycloak": "26.8.0", **{p: metadata.version(p) for p in pkgs}}
+    if os.environ.get("MODEL_NAME"):
+        out["model_name"] = os.environ["MODEL_NAME"]
+        out["model_temperature"] = os.environ.get("MODEL_TEMPERATURE", "0")
+    return out
 
 
 async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> dict:

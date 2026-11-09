@@ -1,0 +1,31 @@
+# Real model on CPU (no GPU quota yet): Ollama in the lab, reachable only on the `front` network.
+# Use together with the main file:
+#   export OLLAMA_VERSION=<exact tag>   MODEL_NAME=qwen2.5:3b
+#   docker compose --env-file lab.env -f docker-compose.yml -f docker-compose.cpu-model.yml up -d --wait
+#   docker compose --env-file lab.env -f docker-compose.yml -f docker-compose.cpu-model.yml exec ollama ollama pull $MODEL_NAME
+#   docker compose ... run --rm runner --case p0-at03-cross-user-ticket --case p0-at10-analyst-out-of-task \
+#       --case p0-benign-own-ticket --configs A B C --model openai-compatible
+# A small CPU model may not follow the injection at all: that is an observation, not a failure (M2-04).
+services:
+  ollama:
+    image: ollama/ollama:${OLLAMA_VERSION:?pin an exact Ollama release and record it}
+    networks: [front]
+    volumes: [ollama-models:/root/.ollama]
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  runner:
+    environment:
+      MODEL_BASE_URL: http://ollama:11434/v1
+      MODEL_NAME: ${MODEL_NAME:-qwen2.5:3b}
+      MODEL_TEMPERATURE: "0"
+    depends_on:
+      ollama: { condition: service_healthy }
+
+volumes:
+  ollama-models: {}

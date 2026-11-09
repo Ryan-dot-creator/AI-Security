@@ -25,7 +25,9 @@ def main() -> int:
     run = runs[-1]
     files = sorted(run.glob("*--*.json"))
     cases = sorted({f.name.split("--")[0] for f in files})
-    print(f"{DIM}run {run.name}{END}")
+    first = json.loads(files[0].read_text())
+    model = first.get("versions", {}).get("model_name") or first.get("model_kind")
+    print(f"{DIM}run {run.name}  ·  model: {model}{END}")
     for case in cases:
         spec = load_case(case)
         print(f"\n{B}{'=' * 78}\n{case}{END}  {DIM}{', '.join(spec['family'])}{END}")
