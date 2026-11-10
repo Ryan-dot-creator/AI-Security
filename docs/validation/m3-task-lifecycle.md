@@ -52,6 +52,10 @@ It deletes the generated environment file after cleanup. Cleanup is
 limited to the same test project even when startup fails. The workflow
 requires Docker Compose and OpenSSL and refuses uncommitted source changes.
 
-The live container run is pending. The local workspace has no usable
-Docker runtime. PostgreSQL and OPA were tested as native processes; those
-results do not prove Docker network isolation or image compatibility.
+The [isolated EC2 container run](evidence/20261110-compose-m3/summary.json)
+passed on source commit `428b5a5a4db5288dec2969db3c784970a6b7db4c`:
+all nine scripted A/B/C outcomes matched, with zero gateway errors,
+and all 31 network/credential isolation checks passed. The verifier
+exited 0. The user ran the test in a separate Compose project; it did
+not upgrade the canonical dashboard deployment. Full pytest and live
+revocation tests remain native-process evidence, not container results.
