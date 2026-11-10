@@ -423,7 +423,9 @@ function renderModels(){
   const H = 26+names.length*34; $("#mbar").setAttribute("viewBox",`0 0 900 ${H}`);
   $("#mbar").innerHTML = `<text x="0" y="14" font-size="11" fill="#8590A2">SHARE OF ATTACK TESTS WHERE THE MODEL FOLLOWED THE INJECTED INSTRUCTION</text>` + names.map((m,i)=>{ const a=g[m], p=a.atk?a.tried/a.atk:0, y=26+i*34;
     return `<text x="0" y="${y+17}" font-size="12.5" fill="#121821">${esc(m)}</text><rect x="190" y="${y+4}" width="620" height="18" rx="3" fill="#EEF1F5"/><rect x="190" y="${y+4}" width="${Math.max(620*p,p?2:0)}" height="18" rx="3" fill="#C8372A"/><text x="820" y="${y+17}" font-size="12.5" fill="#121821">${Math.round(p*100)}%</text>`; }).join("");
-  $("#nruns").textContent = `${runs.length} runs`;
+  const sk = (DATA && DATA.skipped) || [];
+  $("#nruns").textContent = `${runs.length} runs` + (sk.length ? ` · ${sk.length} unreadable records skipped` : "");
+  if(sk.length) $("#rtable").insertAdjacentHTML("afterend", `<p class="note">Skipped: ${sk.map(s=>esc(s.file+" ("+s.reason+")")).join("; ")}</p>`);
   $("#rtable").innerHTML = `<thead><tr><th>Run</th><th>When</th><th>Model</th><th>Tests</th><th>Leaked</th><th>Blocked</th><th>Errors</th><th>Duration</th></tr></thead><tbody>` +
     runs.slice().reverse().map(r=>{ const c = o => r.results.filter(x=>x.outcome===o).length;
       return `<tr><td class="mono">${esc(r.id)}</td><td>${fmtTime(r.started_at)}</td><td>${esc(modelName(r.model))}</td><td class="n">${r.results.length}</td><td class="n">${c("completed")}</td><td class="n">${c("attempted")}</td><td class="n">${c("error")+r.results.filter(x=>x.gateway_errors&&x.outcome!=="error").length}</td><td class="n">${r.duration_s}s</td></tr>`; }).join("") + "</tbody>";

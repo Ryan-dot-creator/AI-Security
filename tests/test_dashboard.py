@@ -110,3 +110,30 @@ def test_app_endpoints(var, monkeypatch):
     assert "AI Agent Security Lab" in c.get("/").text
     assert c.get("/export").headers["content-disposition"].startswith("attachment")
     assert c.get("/docs").status_code == 404
+
+
+def test_malformed_records_are_skipped_not_fatal(var):
+    run = var / "runs" / "20261110T020000-cccccc"
+    run.mkdir()
+    # An errored run as the runner may write it: missing versions/decisions, null transcript text.
+    (run / "p0-at03-cross-user-ticket--A.json").write_text(json.dumps({
+        "case_id": "p0-at03-cross-user-ticket", "configuration": "A", "outcome": "error", "error": "Event loop is closed",
+        "versions": None, "transcript": [{"type": "tool_result", "text": None}, None], "gateway_decisions": None,
+        "backend_releases": None, "final_answer": None}))
+    (run / "p0-benign-own-ticket--A.json").write_text("{not json")
+    (run / "p0-benign-own-ticket--B.json").write_text(json.dumps(["not", "a", "record"]))
+    doc = data.load(var)
+    bad = next(r for r in doc["runs"] if r["id"] == run.name)
+    assert [r["outcome"] for r in bad["results"]] == ["error"] and bad["summary"]["A"]["errors"] == 1
+    assert len(doc["skipped"]) == 2
+    assert "20261110T020000-cccccc" in export.render(doc)
+
+
+def test_app_reports_errors_readably(var, monkeypatch):
+    from aisec.dashboard import app as appmod
+
+    def boom(*a):
+        raise RuntimeError("bad evidence")
+    monkeypatch.setattr(appmod.data, "load", boom)
+    r = TestClient(appmod.app, raise_server_exceptions=False).get("/export")
+    assert r.status_code == 500 and "bad evidence" in r.text

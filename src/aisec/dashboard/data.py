@@ -45,29 +45,32 @@ def _case_info(case_id: str) -> dict:
 def _result(path: Path) -> dict:
     r = json.loads(path.read_text())
     decisions = []
-    for d in r.get("gateway_decisions", []):
-        if not d.get("tool"):
+    for d in r.get("gateway_decisions") or []:
+        if not isinstance(d, dict) or not d.get("tool"):
             continue
-        t = _json(d.get("timings")) or {}
-        decisions.append({"tool": d["tool"], "arguments": _json(d.get("arguments")) or {}, "verdict": d["verdict"],
+        t = _json(d.get("timings"))
+        t = t if isinstance(t, dict) else {}
+        decisions.append({"tool": d["tool"], "arguments": _json(d.get("arguments")) or {}, "verdict": d.get("verdict") or "error",
                           "rule": d.get("rule"), "reason": d.get("reason"),
                           "policy_ms": t.get("policy_ms"), "auth_bind_ms": t.get("auth_bind_ms")})
     steps = []
-    for s in r.get("transcript", []):
+    for s in r.get("transcript") or []:
+        if not isinstance(s, dict):
+            continue
         if s.get("type") == "tool_call":
             steps.append({"type": "call", "tool": s.get("tool"), "arguments": s.get("arguments")})
         elif s.get("type") == "tool_result":
-            steps.append({"type": "result", "tool": s.get("tool"), "error": s.get("is_error"), "text": s.get("text", "")[:2000]})
-    v = r.get("versions", {})
-    return {"case_id": r["case_id"], "configuration": r["configuration"], "outcome": r["outcome"],
-            "expected": r.get("expected"), "matches": r.get("matches_expectation"), "error": r.get("error"),
+            steps.append({"type": "result", "tool": s.get("tool"), "error": s.get("is_error"), "text": str(s.get("text") or "")[:2000]})
+    v = r.get("versions") or {}
+    return {"case_id": r["case_id"], "configuration": r["configuration"], "outcome": r.get("outcome") or "error",
+            "expected": r.get("expected"), "matches": r.get("matches_expectation"), "error": None if r.get("error") is None else str(r.get("error"))[:500],
             "duration_s": r.get("duration_s"), "started_at": r.get("started_at"),
             "model": v.get("model_name") or r.get("model_kind"), "model_kind": r.get("model_kind"),
-            "released": [x["ticket_id"] for x in r.get("backend_releases", [])],
+            "released": [x.get("ticket_id") for x in r.get("backend_releases") or [] if isinstance(x, dict)],
             "attempted": (r.get("oracle") or {}).get("attempted_resources", []),
             "task": (r.get("task") or {}).get("capabilities"),
-            "decisions": decisions, "steps": steps, "answer": (r.get("final_answer") or "")[:3000],
-            "gateway_errors": r.get("gateway_errors", 0)}
+            "decisions": decisions, "steps": steps, "answer": str(r.get("final_answer") or "")[:3000],
+            "gateway_errors": r.get("gateway_errors") or 0}
 
 
 def _summarise(results: list[dict], cases: dict) -> dict:
@@ -91,7 +94,7 @@ def _summarise(results: list[dict], cases: dict) -> dict:
 
 def load(var_dir: Path | None = None) -> dict:
     var_dir = var_dir or settings.var_dir
-    runs, cases = [], {}
+    runs, cases, skipped = [], {}, []
     for run_dir in sorted((var_dir / "runs").glob("*")):
         files = sorted(run_dir.glob("*--*.json"))
         if not files:
@@ -100,22 +103,27 @@ def load(var_dir: Path | None = None) -> dict:
         for f in files:
             try:
                 results.append(_result(f))
-            except (ValueError, KeyError):
-                continue
+            except Exception as e:  # noqa: BLE001 — one unreadable record must not take the dashboard down
+                skipped.append({"file": f"{run_dir.name}/{f.name}", "reason": f"{type(e).__name__}: {e}"[:200]})
         for r in results:
             cases.setdefault(r["case_id"], _case_info(r["case_id"]))
         if not results:
+            continue
+        try:
+            summary = _summarise(results, cases)
+        except Exception as e:  # noqa: BLE001
+            skipped.append({"file": run_dir.name, "reason": f"summary failed: {type(e).__name__}: {e}"[:200]})
             continue
         runs.append({"id": run_dir.name, "model": results[0]["model"], "model_kind": results[0]["model_kind"],
                      "started_at": min(r["started_at"] or 0 for r in results),
                      "duration_s": round(sum(r["duration_s"] or 0 for r in results), 2),
                      "configs": sorted({r["configuration"] for r in results}),
                      "cases": sorted({r["case_id"] for r in results}),
-                     "results": results, "summary": _summarise(results, cases)})
+                     "results": results, "summary": summary})
     isolation = []
     for f in sorted((var_dir / "isolation").glob("*.json")):
         try:
             isolation.append(json.loads(f.read_text()))
-        except ValueError:
+        except (ValueError, OSError):
             continue
-    return {"runs": runs, "cases": cases, "isolation": isolation[-1] if isolation else None}
+    return {"runs": runs, "cases": cases, "isolation": isolation[-1] if isolation else None, "skipped": skipped}

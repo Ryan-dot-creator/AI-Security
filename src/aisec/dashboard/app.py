@@ -8,7 +8,9 @@ port-forwarding session (no inbound ports).
 
 from __future__ import annotations
 
+import logging
 import os
+import traceback
 
 import uvicorn
 from fastapi import FastAPI
@@ -18,6 +20,14 @@ from aisec.dashboard import data
 from aisec.dashboard.export import render
 
 app = FastAPI(title="AI Agent Security Lab — results", docs_url=None, redoc_url=None, openapi_url=None)
+log = logging.getLogger("aisec.dashboard")
+
+
+@app.exception_handler(Exception)
+async def _error(request, exc):  # a readable error instead of a bare 500; the dashboard holds no secrets
+    log.exception("dashboard error")
+    tb = "".join(traceback.format_exception(exc)[-6:])
+    return HTMLResponse(f"<h1>Dashboard error</h1><pre>{tb.replace('<', '&lt;')}</pre>", status_code=500)
 
 
 @app.get("/", response_class=HTMLResponse)
