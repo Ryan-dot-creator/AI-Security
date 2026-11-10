@@ -6,7 +6,7 @@ Every request to /mcp/{server} passes, in all configurations (D-03):
   3. user/session binding       — X-User-Token valid for the gateway, same sub AND sid as
                                   the task, session still active (introspection)
   4. downstream token issuance  — gateway-signed, single audience, <= 60 s (S7)
-and, for tools/call, configuration-dependent stages (S2, S4 in P0).
+and, for protected configurations, S1 on discovery and tool calls, plus S2–S4 on calls.
 
 Fail closed (FR-100–102): any exception or timeout in a mandatory step denies the
 call and is logged with verdict_class="error", never as allow or block.
@@ -33,6 +33,7 @@ from fastapi.responses import JSONResponse, Response
 from aisec.common.config import settings
 from aisec.common.oidc import KeycloakTokenValidator
 from aisec.gateway import policy, store
+from aisec.gateway.schema_integrity import ApprovedCatalogs, UnapprovedSchema
 from aisec.gateway.sts import TokenService
 
 log = logging.getLogger("gateway")
@@ -53,9 +54,10 @@ class Reject(Exception):
 def create_app() -> FastAPI:
     config = settings.gateway_config
     if config not in policy.STAGES:
-        raise SystemExit(f"GATEWAY_CONFIG={config!r} is not implemented in P0 (A, B)")
+        raise SystemExit(f"GATEWAY_CONFIG={config!r} is not implemented (A, B, C)")
     if settings.introspect_user_session and not settings.gateway_kc_client_secret:
         raise SystemExit("GATEWAY_KC_CLIENT_SECRET is not set: the gateway cannot introspect user sessions")
+    catalogs = ApprovedCatalogs.load(settings.approved_mcp_tools_file) if "S1" in policy.STAGES[config] else None
     store.init()
     sts = TokenService()
     kc = KeycloakTokenValidator()
@@ -227,6 +229,30 @@ def create_app() -> FastAPI:
         op_id = None
         scope = srv["scope"]
 
+        def downstream_headers(operation_id: str | None = None) -> dict:
+            token = sts.mint(user=user, agent_client=agent["azp"], audience=srv["resource"], task_id=task_id,
+                             cap_digest=task["cap_digest"], scope=scope, op_id=operation_id)
+            headers = {"authorization": f"Bearer {token}",
+                       "content-type": request.headers.get("content-type", "application/json"),
+                       "accept": request.headers.get("accept", "application/json, text/event-stream")}
+            for key in ("mcp-protocol-version", "mcp-session-id"):
+                if key in request.headers:
+                    headers[key] = request.headers[key]
+            return headers
+
+        def refuse_schema(exc: Exception) -> Response:
+            denied = isinstance(exc, UnapprovedSchema)
+            reason = str(exc) if denied else "MCP catalog unavailable or invalid (fail-closed)"
+            rule = exc.rule if denied else "failclosed.schema_check"
+            store.log_decision({**decision, "verdict": "deny", "verdict_class": "decision" if denied else "error",
+                                "reason": reason, "rule": rule, "timings": timings})
+            if not denied:
+                return JSONResponse({"error": reason, "rule": rule}, status_code=503)
+            if method == "tools/list":
+                return JSONResponse({"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32000, "message": reason}})
+            return Response(rpc_tool_error(rpc_id, f"Denied by security gateway: {reason}"),
+                            media_type="application/json")
+
         # ---- tools/call: idempotency + configuration-dependent stages ----
         if method == "tools/call":
             params = msg.get("params") or {}
@@ -239,6 +265,26 @@ def create_app() -> FastAPI:
                                     "reason": "operation id missing", "rule": "idem.op_missing"})
                 return Response(rpc_tool_error(rpc_id, "Denied by security gateway: operation id missing"),
                                 media_type="application/json")
+            if catalogs is not None:
+                ts = time.perf_counter()
+                try:
+                    if not isinstance(tool, str) or not tool:
+                        raise UnapprovedSchema("S1.tool_unapproved", "MCP tool name is invalid")
+                    catalogs.require_approval(server, tool)
+                    # Recheck on every call: discovery may have happened before the schema changed.
+                    check_id = secrets.token_hex(16)
+                    probe_headers = {**downstream_headers(), "content-type": "application/json",
+                                     "accept": "application/json, text/event-stream"}
+                    current = await asyncio.wait_for(
+                        http.post(srv["url"], headers=probe_headers,
+                                  json={"jsonrpc": "2.0", "id": check_id, "method": "tools/list"}),
+                        settings.stage_timeout_s)
+                    current.raise_for_status()
+                    catalogs.verify(server, current.content, check_id)
+                except Exception as exc:  # Mandatory S1 could not complete; nothing was reserved or forwarded.
+                    timings["schema_ms"] = (time.perf_counter() - ts) * 1000
+                    return refuse_schema(exc)
+                timings["schema_ms"] = (time.perf_counter() - ts) * 1000
             digest = hashlib.sha256(json.dumps({"tool": tool, "args": args}, sort_keys=True).encode()).hexdigest()
             state, row = store.reserve_operation(task_id, op_id, digest)
             if state == "existing":
@@ -278,17 +324,20 @@ def create_app() -> FastAPI:
 
         # ---- S7: mint + forward ----
         ts = time.perf_counter()
-        token = sts.mint(user=user, agent_client=agent["azp"], audience=srv["resource"], task_id=task_id,
-                         cap_digest=task["cap_digest"], scope=scope, op_id=op_id)
-        fwd_headers = {"authorization": f"Bearer {token}",
-                       "content-type": request.headers.get("content-type", "application/json"),
-                       "accept": request.headers.get("accept", "application/json, text/event-stream")}
-        for h in ("mcp-protocol-version", "mcp-session-id"):
-            if h in request.headers:
-                fwd_headers[h] = request.headers[h]
+        protect_list = catalogs is not None and method == "tools/list"
         try:
-            resp = await http.post(srv["url"], content=raw, headers=fwd_headers)
+            if protect_list:
+                catalogs.require_approval(server)
+            resp = await http.post(srv["url"], content=raw, headers=downstream_headers(op_id))
+            if protect_list:
+                # Verify the exact response that would otherwise reach the agent.
+                resp.raise_for_status()
+                check_started = time.perf_counter()
+                catalogs.verify(server, resp.content, rpc_id)
+                timings["schema_ms"] = (time.perf_counter() - check_started) * 1000
         except Exception as e:  # FR-100: fail closed
+            if protect_list:
+                return refuse_schema(e)
             if op_id:
                 store.release_operation(task_id, op_id)
             store.log_decision({**decision, "verdict": "deny", "verdict_class": "error",

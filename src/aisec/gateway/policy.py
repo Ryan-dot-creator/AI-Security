@@ -1,5 +1,6 @@
 """Gateway enforcement stages: S2 (identity + resource authorization), S3 (task scope) and
-S4 (argument validation). S1, S5, S6, S8 arrive in later milestones; OPA/Rego
+S4 (argument validation). S1 runs at the MCP proxy boundary. S5, S6, S8 arrive
+in later milestones; OPA/Rego
 replaces this module in week 7 (cahier §13.2) with the same inputs and outputs (IF-03).
 
 Inputs are split by trust (cahier §4.1):
@@ -37,8 +38,8 @@ AGENT_PERMISSIONS: dict[str, set[str]] = {
 # Which configurations enable which stages (cahier §9.1, D-03).
 STAGES = {
     "A": set(),            # authentication, task binding, token issuance, backend authz only
-    "B": {"S2", "S4"},     # + identity/resource authorization, argument validation (S1 later)
-    "C": {"S2", "S3", "S4"},  # + task scope: only the tools and resources the declared task needs
+    "B": {"S1", "S2", "S4"},  # + schema integrity, identity/resource authorization and argument validation
+    "C": {"S1", "S2", "S3", "S4"},  # + task scope: only the tools and resources the declared task needs
 }
 
 
