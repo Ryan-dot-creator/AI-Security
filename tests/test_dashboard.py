@@ -152,3 +152,90 @@ def test_scripted_run_is_never_credited_to_a_real_model(var, monkeypatch):
     monkeypatch.setenv("MODEL_NAME", "qwen2.5:3b")
     assert "model_name" not in runner.versions("simulated-injectable")
     assert runner.versions("openai-compatible")["model_name"] == "qwen2.5:3b"
+
+
+# ---------------------------------------------------------------- live dashboard: auth, jobs, lab agent
+import base64
+import importlib.util
+import time
+from pathlib import Path
+
+AGENT = Path(__file__).resolve().parents[1] / "infra" / "compose" / "lab_agent.py"
+
+
+def _client(var, tmp_path, monkeypatch, status=None, password="pw"):
+    from aisec.dashboard import app as appmod
+    doc = data.load(var)
+    monkeypatch.setattr(appmod.data, "load", lambda *a: doc)
+    sd, rd = tmp_path / "status", tmp_path / "req"
+    sd.mkdir(exist_ok=True); rd.mkdir(exist_ok=True)
+    if status is not None:
+        (sd / "status.json").write_text(json.dumps(status))
+    monkeypatch.setattr(appmod, "STATUS_DIR", sd)
+    monkeypatch.setattr(appmod, "REQUEST_DIR", rd)
+    monkeypatch.setenv("DASHBOARD_PASSWORD", password)
+    auth = {"authorization": "Basic " + base64.b64encode(f"lab:{password}".encode()).decode()}
+    return TestClient(appmod.app), auth, rd
+
+
+def test_login_required_when_password_set(var, tmp_path, monkeypatch):
+    c, auth, _ = _client(var, tmp_path, monkeypatch)
+    assert c.get("/").status_code == 401 and "WWW-Authenticate" in c.get("/api/data").headers
+    bad = {"authorization": "Basic " + base64.b64encode(b"lab:wrong").decode()}
+    assert c.get("/api/data", headers=bad).status_code == 401
+    assert c.get("/api/data", headers=auth).status_code == 200
+    assert c.get("/healthz").status_code == 200                    # container health check stays open
+    page = c.get("/", headers=auth).text
+    assert "const LIVE = true" in page and "/*__STATUS__*/" not in page
+
+
+CAMPAIGN = {"kind": "campaign", "cases": ["p0-at03-cross-user-ticket"], "configs": ["A", "C"], "model": "scripted"}
+
+
+def test_job_is_queued_for_the_lab_agent(var, tmp_path, monkeypatch):
+    c, auth, rd = _client(var, tmp_path, monkeypatch, status={"updated_at": time.time(), "job": {"state": "idle"}})
+    r = c.post("/api/jobs", json=CAMPAIGN, headers=auth)
+    assert r.status_code == 202
+    [f] = list(rd.glob("*.json"))
+    assert json.loads(f.read_text())["cases"] == ["p0-at03-cross-user-ticket"]
+    assert c.post("/api/jobs", json=CAMPAIGN, headers=auth).status_code == 409     # one at a time
+
+
+@pytest.mark.parametrize("body,code", [
+    ({"kind": "shell", "cmd": "id"}, 400),
+    ({**CAMPAIGN, "cases": ["../../etc/passwd"]}, 400),
+    ({**CAMPAIGN, "cases": ["p0-x; rm -rf /"]}, 400),
+    ({**CAMPAIGN, "configs": ["Z"]}, 400),
+    ({**CAMPAIGN, "model": "qwen; id"}, 400),
+])
+def test_job_requests_are_validated(var, tmp_path, monkeypatch, body, code):
+    c, auth, rd = _client(var, tmp_path, monkeypatch, status={"updated_at": time.time(), "job": {"state": "idle"}})
+    assert c.post("/api/jobs", json=body, headers=auth).status_code == code
+    assert not list(rd.glob("*.json"))
+
+
+def test_jobs_refused_cross_origin_or_without_agent(var, tmp_path, monkeypatch):
+    c, auth, _ = _client(var, tmp_path, monkeypatch, status={"updated_at": time.time() - 999, "job": {}})
+    assert c.post("/api/jobs", json=CAMPAIGN, headers=auth).status_code == 503       # agent stale
+    r = c.post("/api/jobs", json=CAMPAIGN, headers={**auth, "origin": "https://evil.example"})
+    assert r.status_code == 403
+
+
+def _agent():
+    spec = importlib.util.spec_from_file_location("lab_agent", AGENT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_lab_agent_builds_commands_only_from_the_allow_list():
+    a = _agent()
+    cmd = a.validate({"kind": "campaign", "cases": ["p0-at03-cross-user-ticket"], "configs": ["C", "A"],
+                      "model": "qwen2.5:3b"}, ["qwen2.5:3b"])
+    assert cmd[-4:] == ["A", "C", "--model", "openai-compatible"] and "MODEL_NAME=qwen2.5:3b" in cmd
+    assert a.validate({**CAMPAIGN}, [])[-1] == "simulated-injectable"
+    assert a.validate({**CAMPAIGN, "cases": ["p0-not-a-case"]}, []) == "unknown scenario"
+    assert a.validate({**CAMPAIGN, "model": "qwen2.5:7b"}, ["qwen2.5:3b"]) == "model not available in Ollama"
+    assert a.validate({**CAMPAIGN, "configs": ["A", "D"]}, []) == "configurations must be A, B or C"
+    assert a.validate({"kind": "isolation"}, [])[0] == "./verify_isolation.sh"
+    assert a.validate({"kind": "rm"}, []) == "unknown job"

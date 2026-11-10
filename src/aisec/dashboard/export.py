@@ -14,9 +14,14 @@ from aisec.dashboard import data
 PAGE = Path(__file__).with_name("page.html")
 
 
-def render(doc: dict) -> str:
-    blob = json.dumps(doc, separators=(",", ":")).replace("</", "<\\/")
-    return PAGE.read_text(encoding="utf-8").replace("/*__DATA__*/null", blob)
+def _blob(v) -> str:
+    return json.dumps(v, separators=(",", ":")).replace("</", "<\\/")
+
+
+def render(doc: dict, status: dict | None = None, live: bool = False) -> str:
+    """live=True: the page polls the dashboard API; False: a self-contained snapshot (runs disabled)."""
+    return (PAGE.read_text(encoding="utf-8").replace("/*__DATA__*/null", _blob(doc))
+            .replace("/*__STATUS__*/null", _blob(status)).replace("/*__LIVE__*/false", "true" if live else "false"))
 
 
 def main() -> int:

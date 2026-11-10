@@ -68,6 +68,7 @@ check "tickets has no internet egress" sh -c "! $DC exec -T tickets python -c \"
 echo "== results dashboard holds nothing and reaches nothing"
 check "dashboard env has no credentials or lab tokens" sh -c "! $DC exec -T dashboard env | grep -qE '^(GATEWAY_KC_CLIENT_SECRET|LAB_CONTROL_TOKEN_[A-Z]+|KC_ADMIN_PASSWORD)='"
 check "dashboard mounts run evidence read-only" sh -c "$DC exec -T dashboard grep -E ' /var/lib/aisec/runner ' /proc/mounts | grep -q ' ro,'"
+check "dashboard refuses requests without a login" sh -c "test \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:\${DASHBOARD_PORT:-8090}/api/data)\" = 401"
 check "dashboard cannot reach gateways, Keycloak or the ticket server" $DC exec -T dashboard python -c "import socket,sys
 for h in ('gateway-a','keycloak','tickets','tickets-control'):
     try: socket.gethostbyname(h); sys.exit(1)
