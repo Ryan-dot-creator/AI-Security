@@ -14,3 +14,8 @@ def ticket_attributes(ticket_id: str) -> dict | None:
     with tickets_store.connect(readonly=True) as c:
         r = c.execute("SELECT owner, department FROM tickets WHERE id=?", (ticket_id,)).fetchone()
     return dict(r) if r else None
+
+
+def document_attributes(document_id: str) -> dict | None:
+    from aisec.servers.documents.store import attributes
+    return attributes(document_id)

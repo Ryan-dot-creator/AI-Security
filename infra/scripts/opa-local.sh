@@ -3,4 +3,4 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 exec "${OPA_BIN:-opa}" run --server --addr=127.0.0.1:8181 \
-  "$repo/infra/opa/tickets.rego" "$repo/lab/policy_data.json"
+  "$repo/infra/opa" "$repo/lab/policy_data.json"

@@ -31,6 +31,11 @@ class Settings:
     gateway_url: str = _env("GATEWAY_URL", "http://127.0.0.1:8080")
     tickets_resource: str = _env("TICKETS_RESOURCE", "https://tickets.lab.internal/mcp")
     tickets_url: str = _env("TICKETS_URL", "http://127.0.0.1:9101/mcp")
+    documents_resource: str = _env("DOCUMENTS_RESOURCE", "https://documents.lab.internal/mcp")
+    documents_url: str = _env("DOCUMENTS_URL", "http://127.0.0.1:9201/mcp")
+    documents_control_url: str = _env("DOCUMENTS_CONTROL_URL", "http://127.0.0.1:9202")
+    qdrant_url: str = _env("QDRANT_URL", "http://127.0.0.1:6333")
+    embedding_cache_dir: str = _env("EMBEDDING_CACHE_DIR", str(ROOT / "var" / "embeddings"))
 
     # --- Gateway behaviour ---
     gateway_config: str = _env("GATEWAY_CONFIG", "B")  # evaluation configuration A | B | C (D later)
@@ -52,6 +57,8 @@ class Settings:
         _env("GATEWAY_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "gateway"))))
     tickets_state_dir: Path = field(default_factory=lambda: Path(
         _env("TICKETS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "tickets"))))
+    documents_state_dir: Path = field(default_factory=lambda: Path(
+        _env("DOCUMENTS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "documents"))))
     gateway_signing_key: Path | None = field(default_factory=lambda: (
         Path(_env("GATEWAY_SIGNING_KEY", "")) if _env("GATEWAY_SIGNING_KEY", "") else None))
     # Listen address. Empty: use the host of the service URL (local runs). Containers set 0.0.0.0.
@@ -63,6 +70,7 @@ class Settings:
     lab_control: str = _env("LAB_CONTROL", "local")
     lab_control_token_gateway: str = _env("LAB_CONTROL_TOKEN_GATEWAY", "")
     lab_control_token_tickets: str = _env("LAB_CONTROL_TOKEN_TICKETS", "")
+    lab_control_token_documents: str = _env("LAB_CONTROL_TOKEN_DOCUMENTS", "")
     tickets_control_url: str = _env("TICKETS_CONTROL_URL", "http://127.0.0.1:9102")
     lab_credentials_file: Path = field(default_factory=lambda: Path(
         _env("LAB_CREDENTIALS_FILE", str(ROOT / "lab" / "synthetic_users.yaml"))))
@@ -86,7 +94,9 @@ class Settings:
     def downstream_servers(self) -> dict[str, dict[str, str]]:
         """Logical server name -> canonical resource URI and network location."""
         return {"tickets": {"resource": self.tickets_resource, "url": self.tickets_url,
-                            "scope": "tickets:read tickets:comment"}}
+                            "scope": "tickets:read tickets:comment"},
+                "documents": {"resource": self.documents_resource, "url": self.documents_url,
+                              "scope": "documents:read"}}
 
 
 settings = Settings()

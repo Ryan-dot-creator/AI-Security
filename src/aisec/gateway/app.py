@@ -400,7 +400,7 @@ def create_app() -> FastAPI:
             try:
                 d = await asyncio.wait_for(
                     policy.evaluate(http, settings.opa_url, config, user=user, agent_client=agent["azp"],
-                                    task=task, tool=tool, arguments=args),
+                                    task=task, tool=tool, arguments=args, server=server),
                     settings.stage_timeout_s)
             except Exception as e:  # FR-100/101: fail closed, error class
                 d = policy.Decision(False, f"policy evaluation failed: {type(e).__name__}",

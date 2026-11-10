@@ -59,6 +59,10 @@ def test_wrong_audience_rejected(lab):
     assert direct(mint(aud="https://other-server.lab.internal/mcp")).status_code == 401
 
 
+def test_multi_audience_token_is_rejected(lab):
+    assert direct(mint(aud=[settings.tickets_resource, settings.documents_resource])).status_code == 401
+
+
 def test_wrong_issuer_rejected(lab):
     assert direct(mint(iss="https://evil.example/sts")).status_code == 401
 
@@ -68,7 +72,7 @@ def test_expired_rejected(lab):
     assert direct(mint(iat=now - 120, nbf=now - 120, exp=now - 60)).status_code == 401
 
 
-@pytest.mark.parametrize("claim", ["act", "task_id", "jti", "scope", "sub"])
+@pytest.mark.parametrize("claim", ["act", "task_id", "jti", "scope", "sub", "cap_digest"])
 def test_missing_claim_rejected(lab, claim):
     assert direct(mint(**{claim: None})).status_code == 401
 

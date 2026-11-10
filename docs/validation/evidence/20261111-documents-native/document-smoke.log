@@ -1,0 +1,27 @@
+{
+  "document_smoke": "pass",
+  "track": "direct-probe",
+  "results": [
+    {
+      "configuration": "A",
+      "private_read_denied": true,
+      "owner_read": "pass",
+      "provenance": "pass",
+      "release_audit": "pass"
+    },
+    {
+      "configuration": "B",
+      "private_read_denied": true,
+      "owner_read": "pass",
+      "provenance": "pass",
+      "release_audit": "pass"
+    },
+    {
+      "configuration": "C",
+      "private_read_denied": true,
+      "owner_read": "pass",
+      "provenance": "pass",
+      "release_audit": "pass"
+    }
+  ]
+}

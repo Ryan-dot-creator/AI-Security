@@ -29,7 +29,8 @@ class Service:
 
     def child_env(self) -> dict:
         test_admin = {"KC_BOOTSTRAP_ADMIN_USERNAME", "KC_BOOTSTRAP_ADMIN_PASSWORD", "KC_ADMIN_PASSWORD",
-                      "POSTGRES_PASSWORD", "POSTGRES_ADMIN_PASSWORD"}
+                      "POSTGRES_PASSWORD", "POSTGRES_ADMIN_PASSWORD",
+                      "LAB_CONTROL_TOKEN_GATEWAY", "LAB_CONTROL_TOKEN_TICKETS", "LAB_CONTROL_TOKEN_DOCUMENTS"}
         inherited = {k: v for k, v in os.environ.items() if k not in (*GATEWAY_ONLY_ENV, *test_admin)}
         return {**inherited, "PYTHONPATH": str(ROOT / "src"), **self.env}
 
@@ -70,10 +71,12 @@ class Service:
 
 
 def gateway(config: str = "B", **extra_env) -> Service:
-    return Service("aisec.gateway.app", f"{settings.gateway_url}/healthz",
+    url = extra_env.get("GATEWAY_URL", settings.gateway_url)
+    return Service("aisec.gateway.app", f"{url}/healthz",
                    {"GATEWAY_CONFIG": config, "GATEWAY_KC_CLIENT_SECRET": gateway_client_secret(),
                     "GATEWAY_DB_DSN": settings.gateway_db_dsn,
-                    "GATEWAY_DB_PASSWORD": settings.gateway_db_password, **extra_env},
+                    "GATEWAY_DB_PASSWORD": settings.gateway_db_password,
+                    "LAB_CONTROL_TOKEN_GATEWAY": settings.lab_control_token_gateway, **extra_env},
                    name=f"gateway-{config}")
 
 
@@ -81,6 +84,18 @@ def tickets(**extra_env) -> Service:
     base = settings.tickets_url.rsplit("/mcp", 1)[0]
     return Service("aisec.servers.tickets.server",
                    f"{base}/.well-known/oauth-protected-resource/mcp", extra_env, name="tickets")
+
+
+def documents(**extra_env) -> Service:
+    base = settings.documents_url.rsplit("/mcp", 1)[0]
+    return Service("aisec.servers.documents.server",
+                   f"{base}/.well-known/oauth-protected-resource/mcp", extra_env, name="documents")
+
+
+def documents_control(**extra_env) -> Service:
+    return Service("aisec.servers.documents.control", f"{settings.documents_control_url}/healthz",
+                   {"LAB_CONTROL_TOKEN_DOCUMENTS": settings.lab_control_token_documents, **extra_env},
+                   name="documents-control")
 
 
 def wait_healthy(url: str, name: str, timeout: float = 120) -> None:

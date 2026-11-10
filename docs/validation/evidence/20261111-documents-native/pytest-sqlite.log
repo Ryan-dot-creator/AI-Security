@@ -1,0 +1,17 @@
+........................................................................ [ 62%]
+............................................                             [100%]
+=============================== warnings summary ===============================
+tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+tests/test_p0_e2e.py::test_p0_attack_and_benign_across_a_and_b
+  /workspace/scratch/71ffa1a99074/scopegate-pg/src/aisec/agent/run.py:33: LangGraphDeprecatedSinceV10: create_react_agent has been moved to `langchain.agents`. Please update your import to `from langchain.agents import create_agent`. Deprecated in LangGraph V1.0 to be removed in V2.0.
+    agent = create_react_agent(build_model(model_kind), tools, prompt=SYSTEM)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+116 passed, 9 warnings in 36.33s

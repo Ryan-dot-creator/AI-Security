@@ -7,6 +7,7 @@
 ARG PYTHON_IMAGE=python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962
 FROM ${PYTHON_IMAGE}
 WORKDIR /app
+ENV EMBEDDING_CACHE_DIR=/opt/aisec/embeddings
 COPY pyproject.toml ./
 COPY src ./src
 COPY lab ./lab
@@ -14,12 +15,17 @@ COPY lab ./lab
 # proxy). Used only during this RUN step; it is not stored in the image.
 RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca \
     if [ -s /run/secrets/build_ca ]; then export PIP_CERT=/run/secrets/build_ca; fi \
- && pip install --no-cache-dir -e . \
+ && pip install --no-cache-dir -e ".[rag]" \
+ && python -m aisec.servers.documents.prepare \
+ && chmod -R a+rX /opt/aisec/embeddings \
  && groupadd --gid 10100 tickets-readers \
+ && groupadd --gid 10101 documents-readers \
  && useradd --uid 10001 --user-group --no-create-home --groups tickets-readers aisec-gateway \
  && useradd --uid 10002 --no-create-home --gid tickets-readers aisec-tickets \
+ && useradd --uid 10004 --no-create-home --gid documents-readers aisec-documents \
  && install -d -o 10001 -g 10001 -m 0700 /var/lib/aisec/gateway \
  && install -d -o 10002 -g 10100 -m 2750 /var/lib/aisec/tickets \
+ && install -d -o 10004 -g 10101 -m 2750 /var/lib/aisec/documents \
  && useradd --uid 10003 --user-group --no-create-home aisec-runner \
  && install -d -o 10003 -g 10003 -m 0700 /var/lib/aisec/runner \
  && test ! -e /app/lab/synthetic_users.yaml && test ! -e /app/lab/service_credentials.yaml

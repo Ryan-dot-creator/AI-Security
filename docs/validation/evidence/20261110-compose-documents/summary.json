@@ -1,0 +1,18 @@
+{
+  "tested_commit": "88640cbdedde6c1f9a03d422b04f90763b2903be",
+  "execution_environment": "user EC2 isolated Docker Compose stack",
+  "project": "scopegate-compose-check-blpwk4",
+  "ticket_run_id": "20261110T234056-2ad938",
+  "ticket_cases_matching_expectation": 9,
+  "gateway_errors": 0,
+  "document_direct_probes": "pass in A/B/C",
+  "isolation_checks_passed": 47,
+  "isolation_checks_failed": 0,
+  "verifier_exit": 0,
+  "evidence_on_ec2": "/home/ubuntu/ScopeGate-check-20261110T233741/var/compose-check.BlPwK4",
+  "limits": [
+    "Scripted ticket model and direct document probes; no real-model attack success rate",
+    "Full pytest suite was validated natively, not inside this Compose run",
+    "Existing dashboard deployment was not upgraded"
+  ]
+}
