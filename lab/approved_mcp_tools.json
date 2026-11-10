@@ -1,4 +1,8 @@
 {
+  "documents": {
+    "get_document": "d142670a5e9cf9851e8c79c7b9d93eb8ef84f3b64ed7ada0a7601c2fa9942173",
+    "search_documents": "a818fad4bdb7e7b3115a89298ffa2c85ff4b2f9fb0bb1dc6d4f31ea808542ea2"
+  },
   "tickets": {
     "add_ticket_comment": "638ed56954273b34caa088e66338b5935ee5092814795c5ffe8d60c265e0890f",
     "get_ticket": "90944966881c958d38cd6811fe409c7f25aa2aca8404290c382340adc5c00def"

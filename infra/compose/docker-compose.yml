@@ -40,6 +40,8 @@ networks:
   control: { internal: true }
   policy: { internal: true }
   state: { internal: true }
+  documents-backend: { internal: true }
+  retrieval: { internal: true }
 
 secrets:
   build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
@@ -50,6 +52,8 @@ volumes:
   gateway-db-data: {}
   tickets-state: {}
   runner-data: {}
+  documents-state: {}
+  qdrant-data: {}
 
 services:
   gateway-db:
@@ -68,11 +72,49 @@ services:
 
   opa:
     image: openpolicyagent/opa:1.22.2
-    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policy/tickets.rego", "/policy/policy_data.json"]
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policy"]
     volumes:
       - ../opa/tickets.rego:/policy/tickets.rego:ro
+      - ../opa/documents.rego:/policy/documents.rego:ro
       - ../../lab/policy_data.json:/policy/policy_data.json:ro
     networks: [policy]
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    volumes: [qdrant-data:/qdrant/storage]
+    networks: [retrieval]
+
+  documents:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.documents.server"]
+    user: "10004:10101"
+    environment: &documents-env
+      GATEWAY_URL: http://document-gateway:8080
+      DOCUMENTS_URL: http://documents:9201/mcp
+      DOCUMENTS_CONTROL_URL: http://documents-control:9202
+      DOCUMENTS_STATE_DIR: /var/lib/aisec/documents
+      QDRANT_URL: http://qdrant:6333
+    volumes: [documents-state:/var/lib/aisec/documents]
+    networks: [documents-backend, retrieval]
+    depends_on: { qdrant: { condition: service_started } }
+    healthcheck:
+      <<: *health
+      start_period: 20s
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://127.0.0.1:9201/.well-known/oauth-protected-resource/mcp').raise_for_status()"]
+
+  documents-control:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.documents.control"]
+    user: "10004:10101"
+    environment:
+      <<: *documents-env
+      LAB_CONTROL_TOKEN_DOCUMENTS: ${LAB_CONTROL_TOKEN_DOCUMENTS:?set LAB_CONTROL_TOKEN_DOCUMENTS}
+    volumes: [documents-state:/var/lib/aisec/documents]
+    networks: [control, retrieval]
+    depends_on: { documents: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://127.0.0.1:9202/healthz').raise_for_status()"]
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0          # D-07
@@ -128,7 +170,7 @@ services:
       secrets: [build_ca]
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
-    group_add: ["10100"]         # tickets-readers: read-only access to backend attributes (PIP)
+    group_add: ["10100", "10101"] # read-only access to ticket and document attributes
     environment: &gateway-env
       GATEWAY_CONFIG: A
       GATEWAY_DB_DSN: postgresql://scopegate_gateway@gateway-db/scopegate
@@ -140,14 +182,18 @@ services:
       GATEWAY_SIGNING_KEY: /var/lib/aisec/gateway/signing_key.pem
       GATEWAY_STATE_DIR: /var/lib/aisec/gateway/A
       TICKETS_STATE_DIR: /var/lib/aisec/tickets
+      DOCUMENTS_STATE_DIR: /var/lib/aisec/documents
+      DOCUMENTS_URL: http://documents:9201/mcp
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
     volumes: &gateway-volumes
       - gateway-state:/var/lib/aisec/gateway
       - tickets-state:/var/lib/aisec/tickets:ro
+      - documents-state:/var/lib/aisec/documents:ro
     networks:
       front: {}
       backend: { aliases: [gateway] }
       state: {}
+      documents-backend: { aliases: [document-gateway] }
     depends_on:
       keycloak: { condition: service_healthy }
       tickets: { condition: service_healthy }
@@ -160,7 +206,7 @@ services:
     <<: *image
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
-    group_add: ["10100"]
+    group_add: ["10100", "10101"]
     environment:
       <<: *gateway-env
       GATEWAY_CONFIG: B
@@ -173,6 +219,7 @@ services:
       backend: { aliases: [gateway] }
       policy: {}
       state: {}
+      documents-backend: { aliases: [document-gateway] }
     depends_on:                  # after gateway-a: gateway-a creates the shared signing key
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -182,7 +229,7 @@ services:
     <<: *image
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
-    group_add: ["10100"]
+    group_add: ["10100", "10101"]
     environment:
       <<: *gateway-env
       GATEWAY_CONFIG: C
@@ -195,6 +242,7 @@ services:
       backend: { aliases: [gateway] }
       policy: {}
       state: {}
+      documents-backend: { aliases: [document-gateway] }
     depends_on:
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -215,6 +263,8 @@ services:
       TICKETS_CONTROL_URL: http://tickets-control:9102
       LAB_CONTROL_TOKEN_TICKETS: ${LAB_CONTROL_TOKEN_TICKETS:?set LAB_CONTROL_TOKEN_TICKETS}
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
+      LAB_CONTROL_TOKEN_DOCUMENTS: ${LAB_CONTROL_TOKEN_DOCUMENTS:?set LAB_CONTROL_TOKEN_DOCUMENTS}
+      DOCUMENTS_CONTROL_URL: http://documents-control:9202
       LAB_CREDENTIALS_FILE: /run/lab/synthetic_users.yaml
       VAR_DIR: /var/lib/aisec/runner
       MODEL_KIND: ${MODEL_KIND:-simulated-injectable}
@@ -227,3 +277,4 @@ services:
       gateway-b: { condition: service_healthy }
       gateway-c: { condition: service_healthy }
       tickets-control: { condition: service_healthy }
+      documents-control: { condition: service_healthy }

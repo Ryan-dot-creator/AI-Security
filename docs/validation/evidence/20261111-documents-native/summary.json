@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-11",
+  "postgresql": "17.11",
+  "keycloak": "26.8.0",
+  "opa": "1.22.2",
+  "qdrant": "1.20.0",
+  "qdrant_client": "1.20.0",
+  "fastembed": "0.9.1",
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "postgres_tests_passed": 120,
+  "sqlite_tests_passed": 116,
+  "warnings": "9 existing LangGraph deprecations",
+  "document_direct_probe": "pass in A/B/C",
+  "limits": [
+    "No real-model attack success rate",
+    "Expanded Compose deployment not yet verified"
+  ],
+  "artifact_pin_and_offline_inference": "passed focused verification",
+  "readonly_embedding_cache": "passed focused inference"
+}

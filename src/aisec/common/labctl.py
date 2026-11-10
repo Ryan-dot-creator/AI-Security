@@ -36,6 +36,10 @@ class LocalLab:
         from aisec.servers.tickets import store
         return store.releases()
 
+    def document_releases(self) -> list[dict]:
+        from aisec.servers.documents import store
+        return store.releases()
+
     def reset_gateway(self, config: str) -> None:
         from aisec.gateway import store
         store.reset(config)
@@ -49,6 +53,7 @@ class RemoteLab:
     def __init__(self) -> None:
         self._tk = {"authorization": f"Bearer {settings.lab_control_token_tickets}"}
         self._gw = {"authorization": f"Bearer {settings.lab_control_token_gateway}"}
+        self._docs = {"authorization": f"Bearer {settings.lab_control_token_documents}"}
 
     def reset_backend(self) -> str:
         r = httpx.post(f"{settings.tickets_control_url}/lab/reset", headers=self._tk, timeout=30)
@@ -57,6 +62,16 @@ class RemoteLab:
 
     def backend_releases(self) -> list[dict]:
         r = httpx.get(f"{settings.tickets_control_url}/lab/releases", headers=self._tk, timeout=30)
+        r.raise_for_status()
+        return r.json()
+
+    def reset_documents(self) -> str:
+        r = httpx.post(f"{settings.documents_control_url}/lab/reset", headers=self._docs, timeout=60)
+        r.raise_for_status()
+        return r.json()["seed_digest"]
+
+    def document_releases(self) -> list[dict]:
+        r = httpx.get(f"{settings.documents_control_url}/lab/releases", headers=self._docs, timeout=10)
         r.raise_for_status()
         return r.json()
 

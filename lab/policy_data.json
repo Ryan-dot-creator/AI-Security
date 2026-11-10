@@ -1,13 +1,38 @@
 {
   "scopegate_config": {
     "user_permissions": {
-      "employee": ["get_ticket", "add_ticket_comment"],
-      "support_analyst": ["get_ticket", "add_ticket_comment"],
-      "administrator": ["get_ticket", "add_ticket_comment"]
+      "employee": [
+        "get_ticket",
+        "add_ticket_comment",
+        "search_documents",
+        "get_document"
+      ],
+      "support_analyst": [
+        "get_ticket",
+        "add_ticket_comment",
+        "search_documents",
+        "get_document"
+      ],
+      "administrator": [
+        "get_ticket",
+        "add_ticket_comment",
+        "search_documents",
+        "get_document"
+      ]
     },
     "agent_permissions": {
-      "agent-svc": ["get_ticket", "add_ticket_comment"],
-      "agent-svc-2": ["get_ticket", "add_ticket_comment"]
+      "agent-svc": [
+        "get_ticket",
+        "add_ticket_comment",
+        "search_documents",
+        "get_document"
+      ],
+      "agent-svc-2": [
+        "get_ticket",
+        "add_ticket_comment",
+        "search_documents",
+        "get_document"
+      ]
     }
   }
 }

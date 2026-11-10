@@ -20,7 +20,7 @@ envfile="$evidence/lab.env"
 umask 077
 cp infra/compose/lab.env.example "$envfile"
 chmod 600 "$envfile"
-for name in KC_ADMIN_PASSWORD LAB_CONTROL_TOKEN_GATEWAY LAB_CONTROL_TOKEN_TICKETS POSTGRES_ADMIN_PASSWORD GATEWAY_DB_PASSWORD; do
+for name in KC_ADMIN_PASSWORD LAB_CONTROL_TOKEN_GATEWAY LAB_CONTROL_TOKEN_TICKETS LAB_CONTROL_TOKEN_DOCUMENTS POSTGRES_ADMIN_PASSWORD GATEWAY_DB_PASSWORD; do
   export "$name=$(openssl rand -hex 32)"
   printf '%s=%s\n' "$name" "${!name}" >>"$envfile"
 done
@@ -64,5 +64,6 @@ printf 'Testing project=%s; evidence=%s\n' "$COMPOSE_PROJECT_NAME" "$evidence"
 dc up -d --build --wait --wait-timeout 180 2>&1 | tee "$evidence/startup.log"
 docker image inspect "$LAB_IMAGE" --format '{{.Id}}' >>"$evidence/manifest.txt"
 dc run --rm --no-deps -T --entrypoint python runner -m aisec.redteam.smoke 2>&1 | tee "$evidence/smoke.log"
+dc run --rm --no-deps -T --entrypoint python runner -m aisec.redteam.document_smoke 2>&1 | tee "$evidence/document-smoke.log"
 (cd infra/compose && ./verify_isolation.sh --env-file "$envfile") 2>&1 | tee "$evidence/isolation.log"
-echo "PASS: scripted A/B/C smoke and container isolation."
+echo "PASS: scripted A/B/C smoke, document direct probes and container isolation."

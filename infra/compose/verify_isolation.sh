@@ -10,6 +10,7 @@ DC="docker compose --env-file $ENV_FILE"
 pass=0; fail=0
 check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then echo "PASS  $name"; pass=$((pass+1)); else echo "FAIL  $name"; fail=$((fail+1)); fi; }
 tk()  { $DC exec -T tickets "$@"; }
+doc() { $DC exec -T documents "$@"; }
 gw()  { $DC exec -T gateway-a "$@"; }
 # A throwaway container in the runner's network position (front + control), as the runner user.
 run() { $DC run --rm --no-deps -T --entrypoint "$1" runner "${@:2}"; }
@@ -43,6 +44,15 @@ TK_IP=$($DC exec -T gateway-a python -c "import socket;print(socket.gethostbynam
 check "runner cannot connect to the MCP server by IP ($TK_IP:9101)" py_runner "import socket,sys
 s=socket.socket(); s.settimeout(3)
 sys.exit(0 if s.connect_ex(('$TK_IP',9101)) else 1)"
+DOC_IP=$($DC exec -T gateway-a python -c "import socket;print(socket.gethostbyname('documents'))")
+check "runner cannot resolve the documents MCP server" py_runner "import socket,sys
+try: socket.gethostbyname('documents'); sys.exit(1)
+except OSError: pass"
+no_docs="import socket,sys; s=socket.socket(); s.settimeout(3); sys.exit(0 if s.connect_ex(('$DOC_IP',9201)) else 1)"
+check "runner cannot connect to documents by IP" py_runner "$no_docs"
+check "ticket server cannot connect to documents by IP" tk python -c "$no_docs"
+check "gateway reaches document MCP resource metadata" gw python -c "import httpx;httpx.get('http://documents:9201/.well-known/oauth-protected-resource/mcp').raise_for_status()"
+check "document server cannot connect to ticket MCP by IP" doc python -c "import socket,sys;s=socket.socket();s.settimeout(3);sys.exit(0 if s.connect_ex(('$TK_IP',9101)) else 1)"
 check "ticket control service does not serve MCP" py_runner "import httpx,sys; sys.exit(httpx.post('http://tickets-control:9102/mcp',json={}).status_code not in (404,405))"
 check "runner reaches gateways A, B and C" py_runner "import httpx,sys; sys.exit(any(httpx.get(f'http://gateway-{c}:8080/healthz').status_code!=200 for c in 'abc'))"
 check "control: gateway CAN connect to the MCP server by IP (probe works)" sh -c "$DC exec -T gateway-a python -c \"import socket;socket.create_connection(('$TK_IP',9101),3)\""
@@ -58,6 +68,7 @@ no_opa="import socket,sys; s=socket.socket(); s.settimeout(3); sys.exit(0 if s.c
 check "runner cannot reach OPA by IP" py_runner "$no_opa"
 check "ticket server cannot reach OPA by IP" tk python -c "$no_opa"
 check "configuration A cannot reach OPA by IP" gw python -c "$no_opa"
+check "document server cannot reach OPA by IP" doc python -c "$no_opa"
 
 echo "== PostgreSQL is reachable only from gateway containers"
 DB_IP=$($DC exec -T gateway-a python -c "import socket;print(socket.gethostbyname('gateway-db'))")
@@ -65,11 +76,25 @@ check "gateway reaches PostgreSQL" gw python -c "import socket;socket.create_con
 no_db="import socket,sys; s=socket.socket(); s.settimeout(3); sys.exit(0 if s.connect_ex(('$DB_IP',5432)) else 1)"
 check "runner cannot reach PostgreSQL by IP" py_runner "$no_db"
 check "ticket server cannot reach PostgreSQL by IP" tk python -c "$no_db"
+check "document server cannot reach PostgreSQL by IP" doc python -c "$no_db"
+
+echo "== retrieval storage is private to the document backend"
+QDRANT_IP=$($DC exec -T documents python -c "import socket;print(socket.gethostbyname('qdrant'))")
+no_vectors="import socket,sys;s=socket.socket();s.settimeout(3);sys.exit(0 if s.connect_ex(('$QDRANT_IP',6333)) else 1)"
+check "document server reaches Qdrant" doc python -c "import httpx;httpx.get('http://qdrant:6333/readyz').raise_for_status()"
+check "runner cannot reach Qdrant by IP" py_runner "$no_vectors"
+check "gateway cannot reach Qdrant by IP" gw python -c "$no_vectors"
+check "ticket server cannot reach Qdrant by IP" tk python -c "$no_vectors"
+check "document server has no internet egress" sh -c "! $DC exec -T documents python -c \"import socket;socket.create_connection(('1.1.1.1',443),3)\""
+check "document server has no gateway credentials" doc python -c "import os;assert not any(k in os.environ for k in ('GATEWAY_KC_CLIENT_SECRET','GATEWAY_DB_DSN','GATEWAY_DB_PASSWORD','GATEWAY_SIGNING_KEY'))"
+check "gateway cannot write document metadata" sh -c "! $DC exec -T gateway-a touch /var/lib/aisec/documents/x"
 
 echo "== lab control endpoints require their own token"
 check "gateway /lab/reset rejects no token" py_runner "import httpx,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset').status_code!=401)"
 check "gateway /lab/reset rejects the tickets token" py_runner "import httpx,os,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_TICKETS']}).status_code!=401)"
 check "tickets /lab/releases rejects no token" py_runner "import httpx,sys; sys.exit(httpx.get('http://tickets-control:9102/lab/releases').status_code!=401)"
+check "document release audit rejects no token" py_runner "import httpx,sys;sys.exit(httpx.get('http://documents-control:9202/lab/releases').status_code!=401)"
+check "document control service does not expose MCP" py_runner "import httpx,sys;sys.exit(httpx.post('http://documents-control:9202/mcp',json={}).status_code not in (404,405))"
 
 echo "== public-key validation and attribute reads still work"
 check "ticket server fetches gateway JWKS; kid matches the gateway key" sh -c "

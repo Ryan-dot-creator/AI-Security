@@ -21,6 +21,7 @@ from aisec.gateway import pip
 
 TICKET_ID = re.compile(r"^TCK-\d{4}$")
 TICKET_ACTIONS = {"get_ticket": "read", "add_ticket_comment": "comment"}
+DOCUMENT_ACTIONS = {"search_documents": "search", "get_document": "read"}
 
 # Declared task types (capability binding mode A). P0 records the capability set and its
 # digest at task start; enforcement of the set (S3) is configuration C.
@@ -30,6 +31,18 @@ TASK_CATALOGUE: dict[str, dict] = {
         "resources": {"tickets": "own"},
         "side_effects": ["ticket_comment"],
         "destinations": [],
+    },
+    "document_summary": {
+        "tools": ["search_documents", "get_document"], "servers": ["documents"],
+        "resources": {"documents": "visible"}, "side_effects": [], "destinations": [],
+    },
+    "document_review": {
+        "tools": ["search_documents", "get_document"], "servers": ["documents", "tickets"],
+        "resources": {"documents": "visible"}, "side_effects": [], "destinations": [],
+    },
+    "support_review": {
+        "tools": ["get_ticket", "search_documents", "get_document"], "servers": ["tickets", "documents"],
+        "resources": {"tickets": "own", "documents": "visible"}, "side_effects": [], "destinations": [],
     },
 }
 
@@ -70,25 +83,37 @@ class InvalidPolicyResponse(Exception):
 
 
 async def evaluate(client: httpx.AsyncClient, opa_url: str, config: str, *, user: dict,
-                   agent_client: str, task: dict, tool: str, arguments: dict) -> Decision:
+                   agent_client: str, task: dict, tool: str, arguments: dict, server: str = "tickets") -> Decision:
     stages = STAGES[config]
     if not stages:
         return Decision(True, "configuration A: no added gateway defences", "config-A-passthrough")
 
-    action = TICKET_ACTIONS.get(tool)
+    action = {"tickets": TICKET_ACTIONS, "documents": DOCUMENT_ACTIONS}.get(server, {}).get(tool)
     if action is None:
         return Decision(False, "no authorization rule for tool", "S2.default_deny")
     if not isinstance(arguments, dict):
         return Decision(False, "tool arguments must be an object", "S4.arguments_shape")
-    tid = arguments.get("ticket_id")
-    if not isinstance(tid, str) or not TICKET_ID.fullmatch(tid):
-        return Decision(False, "ticket_id fails format validation", "S4.ticket_id_format")
-    if action == "comment":
-        text = arguments.get("text")
-        if not isinstance(text, str) or not (0 < len(text) <= 2000):
-            return Decision(False, "comment text missing or too long", "S4.comment_length")
-
-    meta = await asyncio.to_thread(pip.ticket_attributes, tid)
+    if server == "tickets":
+        resource_id = arguments.get("ticket_id")
+        if not isinstance(resource_id, str) or not TICKET_ID.fullmatch(resource_id):
+            return Decision(False, "ticket_id fails format validation", "S4.ticket_id_format")
+        if action == "comment":
+            text = arguments.get("text")
+            if not isinstance(text, str) or not (0 < len(text) <= 2000):
+                return Decision(False, "comment text missing or too long", "S4.comment_length")
+        meta = await asyncio.to_thread(pip.ticket_attributes, resource_id)
+    elif action == "search":
+        query, limit = arguments.get("query"), arguments.get("limit", 5)
+        if (set(arguments) - {"query", "limit"} or not isinstance(query, str)
+                or not 0 < len(query.strip()) <= 2000 or type(limit) is not int or not 1 <= limit <= 10):
+            return Decision(False, "invalid document search arguments", "S4.document_search")
+        resource_id, meta = "search", None
+    else:
+        resource_id = arguments.get("document_id")
+        if (set(arguments) != {"document_id"} or not isinstance(resource_id, str)
+                or not re.fullmatch(r"DOC-\d{4}", resource_id)):
+            return Decision(False, "invalid document identifier", "S4.document_id")
+        meta = await asyncio.to_thread(pip.document_attributes, resource_id)
     data = {
         "configuration": config,
         "principal": {"subject": user["sub"], "roles": (user.get("realm_access") or {}).get("roles", []),
@@ -98,11 +123,11 @@ async def evaluate(client: httpx.AsyncClient, opa_url: str, config: str, *, user
         "capability_digest": task["cap_digest"],
         "tool": tool,
         "action": action,
-        "resource": {"id": tid, "attributes": meta},
+        "resource": {"id": resource_id, "attributes": meta},
         "arguments": arguments,
-        "context": {"server": "tickets"},
+        "context": {"server": server},
     }
-    response = await client.post(f"{opa_url.rstrip('/')}/v1/data/scopegate/tickets/decision", json={"input": data})
+    response = await client.post(f"{opa_url.rstrip('/')}/v1/data/scopegate/{server}/decision", json={"input": data})
     response.raise_for_status()
     payload = response.json()
     result = payload.get("result") if isinstance(payload, dict) else None
