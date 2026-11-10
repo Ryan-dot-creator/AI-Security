@@ -41,6 +41,8 @@ class Settings:
     introspect_user_session: bool = _env("INTROSPECT_USER_SESSION", "1") == "1"
     stage_timeout_s: float = float(_env("STAGE_TIMEOUT_S", "5"))
     opa_url: str = _env("OPA_URL", "http://127.0.0.1:8181")
+    gateway_db_dsn: str = field(default_factory=lambda: _env("GATEWAY_DB_DSN", ""))
+    gateway_db_password: str = field(default_factory=lambda: _env("GATEWAY_DB_PASSWORD", ""))
 
     # --- Storage (P0: SQLite; AWS target: PostgreSQL) ---
     # var_dir: logs and run evidence. Each service's private state lives in its own directory

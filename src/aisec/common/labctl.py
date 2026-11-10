@@ -38,11 +38,11 @@ class LocalLab:
 
     def reset_gateway(self, config: str) -> None:
         from aisec.gateway import store
-        store.reset()
+        store.reset(config)
 
     def gateway_decisions(self, config: str) -> list[dict]:
         from aisec.gateway import store
-        return store.decisions()
+        return store.decisions(config)
 
 
 class RemoteLab:

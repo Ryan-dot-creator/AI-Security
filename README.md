@@ -22,6 +22,7 @@ platform that attacks the whole system, and oracles that decide independently wh
 | [`docs/validation/m1-02-isolation.md`](docs/validation/m1-02-isolation.md) | Gateway secrets separated from the ticket server (M1-02) |
 | [`docs/validation/m1-03-compose.md`](docs/validation/m1-03-compose.md) | Compose deployment from a clean checkout (M1-03) |
 | [`docs/validation/m1-04-binding-retry-oracle.md`](docs/validation/m1-04-binding-retry-oracle.md) | Identity binding, retry and oracle checks mapped to evidence (M1-04) |
+| [`docs/validation/m3-postgres-state.md`](docs/validation/m3-postgres-state.md) | PostgreSQL gateway state, restart and retry verification |
 
 ## Layout
 
@@ -66,12 +67,12 @@ Evidence for each run is written to `var/runs/<timestamp>/`. To contribute, read
 
 ## Quick start (containers)
 
-Requires Docker with Compose v2. Builds one project image and starts Keycloak, OPA, gateways A/B/C,
-the ticket MCP server and its lab-control service. Nothing is published to the host network.
+Requires Docker with Compose v2. Builds one project image and starts Keycloak, OPA, PostgreSQL,
+gateways A/B/C, the ticket MCP server and its lab-control service. Nothing is published to the host network.
 
 ```bash
 cd infra/compose
-cp lab.env.example lab.env                         # set fresh LAB_CONTROL_TOKEN_* values
+cp lab.env.example lab.env                         # set fresh LAB_CONTROL_TOKEN_* values and both DB passwords
 docker compose --env-file lab.env up -d --build --wait
 docker compose --env-file lab.env run --rm --entrypoint python runner -m aisec.redteam.smoke   # "smoke": "pass"
 ./verify_isolation.sh                              # isolation and network-position checks

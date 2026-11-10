@@ -9,4 +9,5 @@ var
 lab/synthetic_users.yaml
 lab/service_credentials.yaml
 infra/keycloak
+infra/compose/lab.env
 docs
