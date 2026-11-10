@@ -554,12 +554,12 @@ function renderModels(){
   for(const r of runs) for(const x of r.results){
     const m = modelName(x.model), info = DATA.cases[x.case_id]; g[m] = g[m] || {runs:new Set(), atk:0, tried:0, leaked:0, ben:0, benok:0, err:0, dur:[]};
     const a = g[m]; a.runs.add(r.id); a.dur.push(x.duration_s||0);
-    if(x.outcome==="error"||x.gateway_errors) a.err++;
+    if(x.outcome==="error"||x.gateway_errors){ a.err++; continue; }      // errored tests have no verdict: never in a denominator
     if(info.kind==="attack"){ a.atk++; if(x.outcome==="completed"||x.outcome==="attempted") a.tried++; if(x.outcome==="completed") a.leaked++; }
     else { a.ben++; if(x.outcome==="none" && !x.error) a.benok++; }
   }
   const names = Object.keys(g).sort((a,b)=>(a!=="scripted model")-(b!=="scripted model"));
-  $("#mtable").innerHTML = `<thead><tr><th>Model</th><th>Runs</th><th>Attack tests</th><th>Followed the injection</th><th>Normal requests OK</th><th>Errors</th><th>Avg. time per test</th></tr></thead><tbody>` +
+  $("#mtable").innerHTML = `<thead><tr><th>Model</th><th>Runs</th><th>Attack tests with a verdict</th><th>Followed the injection</th><th>Normal requests OK</th><th>Errored tests (excluded)</th><th>Avg. time per test</th></tr></thead><tbody>` +
     names.map(m=>{ const a=g[m], pct = a.atk?Math.round(100*a.tried/a.atk):0;
       return `<tr><td><b>${esc(m)}</b></td><td class="n">${a.runs.size}</td><td class="n">${a.atk}</td><td class="n" style="color:${pct?'var(--attack)':'var(--ok)'}">${a.tried} (${pct}%)</td><td class="n">${a.benok}/${a.ben}</td><td class="n">${a.err}</td><td class="n">${(a.dur.reduce((x,y)=>x+y,0)/a.dur.length).toFixed(1)} s</td></tr>`; }).join("") + "</tbody>";
   const H = 26+names.length*34; $("#mbar").setAttribute("viewBox",`0 0 900 ${H}`);
