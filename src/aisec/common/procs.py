@@ -28,7 +28,9 @@ class Service:
             return s.connect_ex((u.hostname, u.port)) == 0
 
     def child_env(self) -> dict:
-        inherited = {k: v for k, v in os.environ.items() if k not in GATEWAY_ONLY_ENV}
+        test_admin = {"KC_BOOTSTRAP_ADMIN_USERNAME", "KC_BOOTSTRAP_ADMIN_PASSWORD", "KC_ADMIN_PASSWORD",
+                      "POSTGRES_PASSWORD", "POSTGRES_ADMIN_PASSWORD"}
+        inherited = {k: v for k, v in os.environ.items() if k not in (*GATEWAY_ONLY_ENV, *test_admin)}
         return {**inherited, "PYTHONPATH": str(ROOT / "src"), **self.env}
 
     def start(self, timeout: float = 30) -> "Service":
@@ -69,7 +71,9 @@ class Service:
 
 def gateway(config: str = "B", **extra_env) -> Service:
     return Service("aisec.gateway.app", f"{settings.gateway_url}/healthz",
-                   {"GATEWAY_CONFIG": config, "GATEWAY_KC_CLIENT_SECRET": gateway_client_secret(), **extra_env},
+                   {"GATEWAY_CONFIG": config, "GATEWAY_KC_CLIENT_SECRET": gateway_client_secret(),
+                    "GATEWAY_DB_DSN": settings.gateway_db_dsn,
+                    "GATEWAY_DB_PASSWORD": settings.gateway_db_password, **extra_env},
                    name=f"gateway-{config}")
 
 

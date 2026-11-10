@@ -22,6 +22,11 @@ agent_can_call if {
 	input.tool in data.scopegate_config.agent_permissions[input.agent.client_id]
 }
 
+user_can_call if {
+	some role in input.principal.roles
+	input.tool in data.scopegate_config.user_permissions[role]
+}
+
 known_ticket if {
 	is_string(input.resource.attributes.owner)
 	is_string(input.resource.attributes.department)
@@ -40,6 +45,9 @@ decision := d if {
 } else := d if {
 	not agent_can_call
 	d := deny("S2.agent_permission", "agent is not permitted to call this tool")
+} else := d if {
+	not user_can_call
+	d := deny("S2.role_permission", "no current user role permits this tool")
 } else := d if {
 	not known_ticket
 	d := deny("S2.unknown_resource", "unknown ticket")

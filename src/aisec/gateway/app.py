@@ -31,7 +31,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from aisec.common.config import settings
-from aisec.common.oidc import KeycloakTokenValidator
+from aisec.common.oidc import InvalidIntrospection, KeycloakTokenValidator
 from aisec.gateway import policy, store
 from aisec.gateway.schema_integrity import ApprovedCatalogs, UnapprovedSchema
 from aisec.gateway.sts import TokenService
@@ -55,7 +55,7 @@ def create_app() -> FastAPI:
     config = settings.gateway_config
     if config not in policy.STAGES:
         raise SystemExit(f"GATEWAY_CONFIG={config!r} is not implemented (A, B, C)")
-    if settings.introspect_user_session and not settings.gateway_kc_client_secret:
+    if not settings.gateway_kc_client_secret:
         raise SystemExit("GATEWAY_KC_CLIENT_SECRET is not set: the gateway cannot introspect user sessions")
     catalogs = ApprovedCatalogs.load(settings.approved_mcp_tools_file) if "S1" in policy.STAGES[config] else None
     store.init()
@@ -100,6 +100,24 @@ def create_app() -> FastAPI:
         if not claims.get("sid"):
             raise Reject(401, "user token carries no session id", "auth.user_sid")
         return claims
+
+    async def live_user(token: str, signed: dict) -> dict:
+        """Use current entitlements only after verifying the token and session binding."""
+        current = await timed(kc.introspect, token)
+        if current is None:
+            raise Reject(403, "user session no longer active", "bind.session_inactive")
+        if any(current.get(key) != signed[key] for key in ("sub", "sid", "azp")):
+            raise InvalidIntrospection("introspection identity does not match signed token")
+
+        # Keycloak omits these claims when no roles or groups remain. Never
+        # restore them from the older JWT. An unexpected shape is an error.
+        realm_access = current.get("realm_access", {})
+        groups = current.get("groups", [])
+        roles = realm_access.get("roles", []) if isinstance(realm_access, dict) else None
+        if not all(isinstance(items, list) and all(isinstance(v, str) for v in items)
+                   for items in (roles, groups)):
+            raise InvalidIntrospection("invalid live roles or groups")
+        return {**signed, "realm_access": {"roles": roles}, "groups": groups}
 
     async def validate_agent(auth_header: str | None) -> dict:
         if not auth_header or not auth_header.lower().startswith("bearer "):
@@ -155,10 +173,12 @@ def create_app() -> FastAPI:
     async def start_task(request: Request):
         try:
             auth = request.headers.get("authorization", "")
-            user = await validate_user(auth[7:] if auth.lower().startswith("bearer ") else None)
+            token = auth[7:] if auth.lower().startswith("bearer ") else ""
+            user = await validate_user(token)
             agent = await validate_agent("Bearer " + request.headers.get("x-agent-token", ""))
+            user = await live_user(token, user)
             body = await request.json()
-            caps = policy.capabilities_for(body.get("task_type", ""), agent["azp"])
+            caps = policy.capabilities_for(body.get("task_type", ""), agent["azp"], user)
         except Reject as r:
             return JSONResponse({"error": r.reason, "rule": r.rule}, status_code=r.status)
         except ValueError as e:
@@ -238,9 +258,7 @@ def create_app() -> FastAPI:
                 raise Reject(403, "task bound to a different user", "bind.user_mismatch")
             if user["sid"] != task["user_sid"]:
                 raise Reject(403, "task bound to a different user session", "bind.session_mismatch")
-            if settings.introspect_user_session:
-                if not await timed(kc.introspect_active, request.headers["x-user-token"]):
-                    raise Reject(403, "user session no longer active", "bind.session_inactive")
+            user = await live_user(request.headers["x-user-token"], user)
             timings["auth_bind_ms"] = (time.perf_counter() - t0) * 1000
             raw = await request.body()
             msg = json.loads(raw)

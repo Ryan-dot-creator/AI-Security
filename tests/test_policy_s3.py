@@ -13,7 +13,7 @@ pytestmark = pytest.mark.usefixtures("require_opa")
 CAROL = {"sub": "carol", "realm_access": {"roles": ["support_analyst"]}, "groups": ["sales"]}
 ALICE = {"sub": "alice", "realm_access": {"roles": ["employee"]}, "groups": ["sales"]}
 TASK = {"task_id": "task", "task_type": "ticket_status", "cap_digest": "digest",
-        "capabilities": policy.capabilities_for("ticket_status", "agent-svc")}
+        "capabilities": policy.capabilities_for("ticket_status", "agent-svc", CAROL)}
 
 
 async def decide(config, user, tool, args, *, task=TASK, agent="agent-svc"):
@@ -38,6 +38,13 @@ async def test_c_allows_own_ticket(monkeypatch):
 async def test_c_checks_standing_permissions_before_scope(monkeypatch):
     monkeypatch.setattr(policy.pip, "ticket_attributes", lambda _: {"owner": "bob", "department": "sales"})
     decision = await decide("C", ALICE, "get_ticket", {"ticket_id": "TCK-1002", "owner": "alice"})
+    assert not decision.allow and decision.rule == "S2.ownership"
+
+
+async def test_administrator_has_no_cross_owner_bypass(monkeypatch):
+    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda _: {"owner": "bob", "department": "sales"})
+    admin = {**ALICE, "realm_access": {"roles": ["administrator"]}}
+    decision = await decide("B", admin, "get_ticket", {"ticket_id": "TCK-1002"})
     assert not decision.allow and decision.rule == "S2.ownership"
 
 

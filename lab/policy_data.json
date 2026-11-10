@@ -1,5 +1,10 @@
 {
   "scopegate_config": {
+    "user_permissions": {
+      "employee": ["get_ticket", "add_ticket_comment"],
+      "support_analyst": ["get_ticket", "add_ticket_comment"],
+      "administrator": ["get_ticket", "add_ticket_comment"]
+    },
     "agent_permissions": {
       "agent-svc": ["get_ticket", "add_ticket_comment"],
       "agent-svc-2": ["get_ticket", "add_ticket_comment"]
