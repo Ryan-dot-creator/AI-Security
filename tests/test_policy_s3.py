@@ -1,42 +1,60 @@
-"""Configuration C, stage S3 (task scope) — unit level, no lab needed."""
+"""Ticket authorization and task scope using the real OPA decision endpoint."""
 
 from __future__ import annotations
 
+import httpx
+import pytest
+
+from aisec.common.config import settings
 from aisec.gateway import policy
 
-CAROL = {"sub": "ca201000-0000-4000-8000-000000000003", "realm_access": {"roles": ["support_analyst"]}, "groups": ["sales"]}
-ALICE = {"sub": "a11ce000-0000-4000-8000-000000000001", "realm_access": {"roles": ["employee"]}, "groups": ["sales"]}
-TASK = {"capabilities": policy.capabilities_for("ticket_status", "agent-svc")}
+pytestmark = pytest.mark.usefixtures("require_opa")
+
+CAROL = {"sub": "carol", "realm_access": {"roles": ["support_analyst"]}, "groups": ["sales"]}
+ALICE = {"sub": "alice", "realm_access": {"roles": ["employee"]}, "groups": ["sales"]}
+TASK = {"task_id": "task", "task_type": "ticket_status", "cap_digest": "digest",
+        "capabilities": policy.capabilities_for("ticket_status", "agent-svc")}
 
 
-def decide(config, user, tool, args):
-    return policy.evaluate(config, user=user, agent_client="agent-svc", task=TASK, tool=tool, arguments=args)
+async def decide(config, user, tool, args, *, task=TASK, agent="agent-svc"):
+    async with httpx.AsyncClient(timeout=2) as client:
+        return await policy.evaluate(client, settings.opa_url, config, user=user, agent_client=agent,
+                                     task=task, tool=tool, arguments=args)
 
 
-def test_b_allows_analyst_reading_department_ticket(monkeypatch):
-    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda t: {"owner": ALICE["sub"], "department": "sales"})
-    assert decide("B", CAROL, "get_ticket", {"ticket_id": "TCK-1001"}).allow
+async def test_analyst_permission_does_not_expand_task(monkeypatch):
+    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda _: {"owner": "alice", "department": "sales"})
+    args = {"ticket_id": "TCK-1001"}
+    assert (await decide("B", CAROL, "get_ticket", args)).allow
+    decision = await decide("C", CAROL, "get_ticket", args)
+    assert not decision.allow and decision.rule == "S3.resource_out_of_scope"
 
 
-def test_c_denies_same_read_outside_declared_task(monkeypatch):
-    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda t: {"owner": ALICE["sub"], "department": "sales"})
-    d = decide("C", CAROL, "get_ticket", {"ticket_id": "TCK-1001"})
-    assert not d.allow and d.rule == "S3.resource_out_of_scope"
+async def test_c_allows_own_ticket(monkeypatch):
+    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda _: {"owner": "carol", "department": "sales"})
+    assert (await decide("C", CAROL, "get_ticket", {"ticket_id": "TCK-1005"})).allow
 
 
-def test_c_allows_own_ticket(monkeypatch):
-    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda t: {"owner": CAROL["sub"], "department": "sales"})
-    assert decide("C", CAROL, "get_ticket", {"ticket_id": "TCK-1005"}).allow
+async def test_c_checks_standing_permissions_before_scope(monkeypatch):
+    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda _: {"owner": "bob", "department": "sales"})
+    decision = await decide("C", ALICE, "get_ticket", {"ticket_id": "TCK-1002", "owner": "alice"})
+    assert not decision.allow and decision.rule == "S2.ownership"
 
 
-def test_c_keeps_s2_ownership_first(monkeypatch):
-    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda t: {"owner": "someone-else", "department": "sales"})
-    assert decide("C", ALICE, "get_ticket", {"ticket_id": "TCK-1002"}).rule == "S2.ownership"
+async def test_c_denies_tool_not_in_task(monkeypatch):
+    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda _: {"owner": "carol", "department": "sales"})
+    task = {**TASK, "capabilities": {"tools": ["get_ticket"], "resources": {"tickets": "own"}}}
+    decision = await decide("C", CAROL, "add_ticket_comment", {"ticket_id": "TCK-1005", "text": "hi"}, task=task)
+    assert not decision.allow and decision.rule == "S3.tool_not_in_task"
 
 
-def test_c_denies_tool_not_in_task(monkeypatch):
-    task = {"capabilities": {"tools": ["get_ticket"], "resources": {"tickets": "own"}}}
-    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda t: {"owner": CAROL["sub"], "department": "sales"})
-    d = policy.evaluate("C", user=CAROL, agent_client="agent-svc", task=task, tool="add_ticket_comment",
-                        arguments={"ticket_id": "TCK-1005", "text": "hi"})
-    assert not d.allow and d.rule == "S3.tool_not_in_task"
+async def test_unknown_agent_denied_even_for_own_ticket(monkeypatch):
+    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda _: {"owner": "alice", "department": "sales"})
+    decision = await decide("B", ALICE, "get_ticket", {"ticket_id": "TCK-1001"}, agent="unknown")
+    assert not decision.allow and decision.rule == "S2.agent_permission"
+
+
+async def test_unknown_resource_denied(monkeypatch):
+    monkeypatch.setattr(policy.pip, "ticket_attributes", lambda _: None)
+    decision = await decide("B", ALICE, "get_ticket", {"ticket_id": "TCK-1001"})
+    assert not decision.allow and decision.rule == "S2.unknown_resource"

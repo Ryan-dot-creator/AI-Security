@@ -1,0 +1,8 @@
+{
+  "scopegate_config": {
+    "agent_permissions": {
+      "agent-svc": ["get_ticket", "add_ticket_comment"],
+      "agent-svc-2": ["get_ticket", "add_ticket_comment"]
+    }
+  }
+}
