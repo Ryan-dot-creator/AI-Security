@@ -42,7 +42,7 @@ def test_downstream_unreachable_denies_and_allows_safe_retry(lab):
         r = rpc(agent_tok=ag, user_tok=alice.access_token, task_id=task, params=get_ticket("TCK-1001"), op=op)
         assert r.status_code == 503
         d = last_decision()
-        assert d["verdict_class"] == "error" and d["rule"] == "failclosed.forward"
+        assert d["verdict_class"] == "error" and d["rule"] == "failclosed.schema_check"
     finally:
         lab["tickets"] = procs.tickets().start()
     r = rpc(agent_tok=ag, user_tok=alice.access_token, task_id=task, params=get_ticket("TCK-1001"), op=op)

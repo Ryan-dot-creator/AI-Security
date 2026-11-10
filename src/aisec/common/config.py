@@ -33,7 +33,9 @@ class Settings:
     tickets_url: str = _env("TICKETS_URL", "http://127.0.0.1:9101/mcp")
 
     # --- Gateway behaviour ---
-    gateway_config: str = _env("GATEWAY_CONFIG", "B")  # evaluation configuration A | B (C, D later)
+    gateway_config: str = _env("GATEWAY_CONFIG", "B")  # evaluation configuration A | B | C (D later)
+    approved_mcp_tools_file: Path = field(default_factory=lambda: Path(
+        _env("APPROVED_MCP_TOOLS_FILE", str(ROOT / "lab" / "approved_mcp_tools.json"))))
     downstream_token_ttl: int = int(_env("DOWNSTREAM_TOKEN_TTL", "60"))  # FR-95: <= 60 s
     task_ttl: int = int(_env("TASK_TTL", "900"))
     introspect_user_session: bool = _env("INTROSPECT_USER_SESSION", "1") == "1"
