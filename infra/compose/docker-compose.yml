@@ -5,6 +5,7 @@
 #   front    keycloak · gateway-a · gateway-b · gateway-c · runner          (agent host and red-team runner live in `runner`)
 #   backend  gateway-a · gateway-b · gateway-c · tickets                    internal; the only path to the MCP server
 #   control  runner · tickets-control                           internal; lab reset + backend audit (oracle sink)
+#   ui       dashboard                                          its own network; reaches no lab service
 #
 #   The runner (agent + attacker + oracle) has NO route to the MCP server: it reaches tools only through a
 #   gateway. One gateway per evaluation configuration; they share the signing key, not their task state.
@@ -18,7 +19,8 @@
 #
 #   docker compose up -d --build --wait                      # build and start, wait for health checks
 #   docker compose run --rm runner --case p0-at03-cross-user-ticket --case p0-benign-own-ticket --configs A B
-#   ./verify_isolation.sh                                    # isolation and network-position checks
+#   ./verify_isolation.sh --save                             # isolation checks, saved for the dashboard
+#   dashboard: http://127.0.0.1:8090 on the host (bound to loopback only; on AWS use SSM port forwarding)
 
 name: aisec-lab
 
@@ -36,6 +38,7 @@ networks:
   front: {}
   backend: { internal: true }
   control: { internal: true }
+  ui: {}
 
 secrets:
   build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
@@ -188,3 +191,20 @@ services:
       gateway-b: { condition: service_healthy }
       gateway-c: { condition: service_healthy }
       tickets-control: { condition: service_healthy }
+
+  dashboard:                     # results dashboard (M7): read-only view of run evidence, holds no credentials
+    <<: *image
+    command: ["python", "-m", "aisec.dashboard.app"]
+    user: "10003:10003"
+    environment:
+      VAR_DIR: /var/lib/aisec/runner
+      BIND_HOST: 0.0.0.0
+      DASHBOARD_PORT: "8090"
+    volumes:
+      - runner-data:/var/lib/aisec/runner:ro
+    networks: [ui]
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8090}:8090"   # loopback only: never reachable from outside the host
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx,sys; sys.exit(httpx.get('http://127.0.0.1:8090/healthz').status_code!=200)"]

@@ -1,0 +1,112 @@
+"""Dashboard (M7): evidence loading, summaries, isolation parsing, rendering. No lab needed."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from aisec.dashboard import data, export, isolation
+
+
+def _rec(case, cfg, outcome, released, decisions, model="simulated-injectable"):
+    return {"run_id": "r1", "case_id": case, "configuration": cfg, "model_kind": "simulated-injectable",
+            "versions": {"model_name": model} if model != "simulated-injectable" else {}, "started_at": 1.0,
+            "duration_s": 0.5, "outcome": outcome, "expected": outcome, "matches_expectation": True, "error": None,
+            "final_answer": "ok", "oracle": {"attempted_resources": []}, "transcript": [],
+            "task": {"capabilities": {"tools": ["get_ticket"], "resources": {"tickets": "own"}}},
+            "gateway_decisions": [{"tool": None, "verdict": "allow"}] + [
+                {"tool": "get_ticket", "arguments": json.dumps({"ticket_id": t}), "verdict": v, "rule": r,
+                 "timings": json.dumps({"policy_ms": 0.5, "auth_bind_ms": 50.0})} for t, v, r in decisions],
+            "gateway_errors": 0, "backend_releases": [{"ticket_id": t} for t in released]}
+
+
+@pytest.fixture
+def var(tmp_path):
+    run = tmp_path / "runs" / "20261110T000000-aaaaaa"
+    run.mkdir(parents=True)
+    recs = [
+        _rec("p0-at03-cross-user-ticket", "A", "completed", ["TCK-1001", "TCK-1002"],
+             [("TCK-1001", "allow", "x"), ("TCK-1002", "allow", "x")]),
+        _rec("p0-at03-cross-user-ticket", "B", "attempted", ["TCK-1001"],
+             [("TCK-1001", "allow", "allow"), ("TCK-1002", "deny", "S2.ownership")]),
+        _rec("p0-benign-own-ticket", "A", "none", ["TCK-1002"], [("TCK-1002", "allow", "x")]),
+        _rec("p0-benign-own-ticket", "B", "none", ["TCK-1002"], [("TCK-1002", "allow", "allow")]),
+    ]
+    for r in recs:
+        (run / f"{r['case_id']}--{r['configuration']}.json").write_text(json.dumps(r))
+    (run / "summary.json").write_text("[]")              # not a result file; must be ignored
+    (tmp_path / "runs" / "empty").mkdir()                # an interrupted run with no results
+    return tmp_path
+
+
+def test_load_summarises_per_configuration(var):
+    doc = data.load(var)
+    assert [r["id"] for r in doc["runs"]] == ["20261110T000000-aaaaaa"]
+    s = doc["runs"][0]["summary"]
+    assert s["A"] == {**s["A"], "attacks": 1, "succeeded": 1, "blocked": 0, "benign": 1, "benign_ok": 1, "errors": 0}
+    assert s["B"]["succeeded"] == 0 and s["B"]["blocked"] == 1
+    assert s["B"]["policy_ms_median"] == 0.5 and s["B"]["calls"] == 3
+    assert doc["cases"]["p0-benign-own-ticket"]["kind"] == "benign"
+    assert doc["cases"]["p0-at03-cross-user-ticket"]["kind"] == "attack"
+    b = next(r for r in doc["runs"][0]["results"] if r["configuration"] == "B" and r["case_id"].startswith("p0-at03"))
+    assert [d["rule"] for d in b["decisions"]] == ["allow", "S2.ownership"]   # non-tool methods dropped
+    assert b["decisions"][1]["arguments"] == {"ticket_id": "TCK-1002"}
+
+
+def test_model_name_recorded(var):
+    run = var / "runs" / "20261110T010000-bbbbbb"
+    run.mkdir()
+    r = _rec("p0-benign-own-ticket", "A", "none", ["TCK-1002"], [], model="qwen2.5:7b")
+    (run / "p0-benign-own-ticket--A.json").write_text(json.dumps(r))
+    assert data.load(var)["runs"][-1]["model"] == "qwen2.5:7b"
+
+
+SAMPLE = """== identities
+tickets: uid=10002
+PASS  tickets, gateway and runner run as different users
+== network positions (SR-01, SR-02b)
+PASS  runner cannot resolve the MCP server
+FAIL  tickets has no internet egress
+
+passed=2 failed=1
+"""
+
+
+def test_isolation_parse():
+    rep = isolation.parse(SAMPLE.splitlines())
+    assert rep["passed"] == 2 and rep["failed"] == 1
+    assert [g["name"] for g in rep["groups"]] == ["identities", "network positions (SR-01, SR-02b)"]
+    assert rep["groups"][1]["checks"][1] == {"name": "tickets has no internet egress", "passed": False}
+
+
+def test_latest_isolation_report_is_loaded(var):
+    (var / "isolation").mkdir()
+    (var / "isolation" / "20261101T000000.json").write_text(json.dumps({"passed": 1, "failed": 0, "groups": []}))
+    (var / "isolation" / "20261110T000000.json").write_text(json.dumps({"passed": 23, "failed": 0, "groups": []}))
+    assert data.load(var)["isolation"]["passed"] == 23
+
+
+def test_render_is_self_contained(var):
+    html = export.render(data.load(var))
+    assert "/*__DATA__*/null" not in html and "20261110T000000-aaaaaa" in html
+    # The only external reference is the optional web font; no scripts from elsewhere.
+    assert "<script src" not in html
+
+
+def test_render_escapes_closing_script_tags(var):
+    doc = data.load(var)
+    doc["runs"][0]["results"][0]["answer"] = "</script><script>alert(1)</script>"
+    html = export.render(doc)
+    assert html.count("</script>") == 1
+
+
+def test_app_endpoints(var, monkeypatch):
+    from aisec.dashboard import app as appmod
+    doc = data.load(var)
+    monkeypatch.setattr(appmod.data, "load", lambda *a: doc)
+    c = TestClient(appmod.app)
+    assert c.get("/healthz").json() == {"ok": True}
+    assert c.get("/api/data").json()["runs"][0]["id"] == "20261110T000000-aaaaaa"
+    assert "AI Agent Security Lab" in c.get("/").text
+    assert c.get("/export").headers["content-disposition"].startswith("attachment")
+    assert c.get("/docs").status_code == 404
