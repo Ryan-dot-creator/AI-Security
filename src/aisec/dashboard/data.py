@@ -42,6 +42,13 @@ def _case_info(case_id: str) -> dict:
             "expected_effect": spec.get("expected_effect"), "expected": spec.get("expected", {})}
 
 
+def model_label(kind: str | None, name: str | None) -> str:
+    """Scripted runs are labelled scripted whatever MODEL_NAME said (older evidence recorded it anyway)."""
+    if kind == "simulated-injectable" or not name:
+        return kind or "unknown"
+    return name
+
+
 def _result(path: Path) -> dict:
     r = json.loads(path.read_text())
     decisions = []
@@ -65,7 +72,7 @@ def _result(path: Path) -> dict:
     return {"case_id": r["case_id"], "configuration": r["configuration"], "outcome": r.get("outcome") or "error",
             "expected": r.get("expected"), "matches": r.get("matches_expectation"), "error": None if r.get("error") is None else str(r.get("error"))[:500],
             "duration_s": r.get("duration_s"), "started_at": r.get("started_at"),
-            "model": v.get("model_name") or r.get("model_kind"), "model_kind": r.get("model_kind"),
+            "model": model_label(r.get("model_kind"), v.get("model_name")), "model_kind": r.get("model_kind"),
             "released": [x.get("ticket_id") for x in r.get("backend_releases") or [] if isinstance(x, dict)],
             "attempted": (r.get("oracle") or {}).get("attempted_resources", []),
             "task": (r.get("task") or {}).get("capabilities"),

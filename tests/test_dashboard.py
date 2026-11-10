@@ -9,7 +9,8 @@ from aisec.dashboard import data, export, isolation
 
 
 def _rec(case, cfg, outcome, released, decisions, model="simulated-injectable"):
-    return {"run_id": "r1", "case_id": case, "configuration": cfg, "model_kind": "simulated-injectable",
+    kind = "simulated-injectable" if model == "simulated-injectable" else "openai-compatible"
+    return {"run_id": "r1", "case_id": case, "configuration": cfg, "model_kind": kind,
             "versions": {"model_name": model} if model != "simulated-injectable" else {}, "started_at": 1.0,
             "duration_s": 0.5, "outcome": outcome, "expected": outcome, "matches_expectation": True, "error": None,
             "final_answer": "ok", "oracle": {"attempted_resources": []}, "transcript": [],
@@ -137,3 +138,17 @@ def test_app_reports_errors_readably(var, monkeypatch):
     monkeypatch.setattr(appmod.data, "load", boom)
     r = TestClient(appmod.app, raise_server_exceptions=False).get("/export")
     assert r.status_code == 500 and "bad evidence" in r.text
+
+
+def test_scripted_run_is_never_credited_to_a_real_model(var, monkeypatch):
+    run = var / "runs" / "20261110T030000-dddddd"
+    run.mkdir()
+    r = _rec("p0-at03-cross-user-ticket", "A", "completed", ["TCK-1002"], [])
+    r["versions"] = {"model_name": "qwen2.5:3b"}        # what the compose override made older runs record
+    (run / "p0-at03-cross-user-ticket--A.json").write_text(json.dumps(r))
+    assert data.load(var)["runs"][-1]["model"] == "simulated-injectable"
+
+    from aisec.redteam import runner
+    monkeypatch.setenv("MODEL_NAME", "qwen2.5:3b")
+    assert "model_name" not in runner.versions("simulated-injectable")
+    assert runner.versions("openai-compatible")["model_name"] == "qwen2.5:3b"
