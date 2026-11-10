@@ -27,7 +27,7 @@ not verify is marked **UNVERIFIED**.
 | Validation reports P0, M1-01…M1-04 | [`docs/validation/`](https://github.com/Ryan-dot-creator/AI-Security/tree/main/docs/validation) |
 | PR #26 — configuration C (open) | <https://github.com/Ryan-dot-creator/AI-Security/pull/26> |
 | PR #27 — dashboard, stacked on #26 (open) | <https://github.com/Ryan-dot-creator/AI-Security/pull/27> |
-| **This handoff + deck + EC2 evidence** (branch `handoff-scopegate`, docs only) | [`SCOPEGATE_HANDOFF.md`](https://github.com/Ryan-dot-creator/AI-Security/blob/handoff-scopegate/SCOPEGATE_HANDOFF.md), [`docs/presentation/`](https://github.com/Ryan-dot-creator/AI-Security/tree/handoff-scopegate/docs/presentation), [`docs/validation/evidence/m2-ec2-20261109-10/`](https://github.com/Ryan-dot-creator/AI-Security/tree/handoff-scopegate/docs/validation/evidence/m2-ec2-20261109-10) |
+| **This handoff + deck + EC2 evidence** (branch `handoff-scopegate`, PR #28, docs only) | [`SCOPEGATE_HANDOFF.md`](https://github.com/Ryan-dot-creator/AI-Security/blob/handoff-scopegate/SCOPEGATE_HANDOFF.md), [`docs/presentation/`](https://github.com/Ryan-dot-creator/AI-Security/tree/handoff-scopegate/docs/presentation), [`docs/validation/evidence/m2-ec2-20261109-10/`](https://github.com/Ryan-dot-creator/AI-Security/tree/handoff-scopegate/docs/validation/evidence/m2-ec2-20261109-10) |
 | Milestones and issues | <https://github.com/Ryan-dot-creator/AI-Security/milestones> |
 
 ---
@@ -250,9 +250,9 @@ user's own ticket was released. Nobody checks that the **answer** is correct. A 
 | `main` | [`c4c066f`](https://github.com/Ryan-dot-creator/AI-Security/commit/c4c066f) | P0 + M0 (#20) + M1 (#21–#25) | merged |
 | `m3-config-c-task-scope` → main, **PR #26** | [`2877fab`](https://github.com/Ryan-dot-creator/AI-Security/commit/2877fab) config C, S3, AT-10 case, TaskScopeOracle, `show` view · [`4e61ea6`](https://github.com/Ryan-dot-creator/AI-Security/commit/4e61ea6) Ollama CPU override, model name in evidence · [`9118aa1`](https://github.com/Ryan-dot-creator/AI-Security/commit/9118aa1) fresh HTTP clients per run (fixes "Event loop is closed") | **open, not reviewed** |
 | `m7-dashboard` → m3-config-c-task-scope, **PR #27** (stacked) | [`8e34685`](https://github.com/Ryan-dot-creator/AI-Security/commit/8e34685) dashboard v1 · [`eb333ad`](https://github.com/Ryan-dot-creator/AI-Security/commit/eb333ad) robust loader · [`e2f5d4f`](https://github.com/Ryan-dot-creator/AI-Security/commit/e2f5d4f) scripted runs never credited to a real model · [`75cde5d`](https://github.com/Ryan-dot-creator/AI-Security/commit/75cde5d) live console, lab agent, login · [`620eae9`](https://github.com/Ryan-dot-creator/AI-Security/commit/620eae9) stage names per cahier · [`2a1e37b`](https://github.com/Ryan-dot-creator/AI-Security/commit/2a1e37b) hash navigation · [`4ab5608`](https://github.com/Ryan-dot-creator/AI-Security/commit/4ab5608) name ScopeGate · [`ce2b912`](https://github.com/Ryan-dot-creator/AI-Security/commit/ce2b912) errored tests excluded from model denominators | **open, not reviewed** |
-| `handoff-scopegate` → main, docs only | this file, `docs/presentation/`, EC2 evidence transcripts | new PR (see the PR list) |
+| `handoff-scopegate` → main, docs only, **PR #28** | [`95a1478`](https://github.com/Ryan-dot-creator/AI-Security/commit/95a1478) this file, `docs/presentation/`, EC2 evidence transcripts | open |
 
-Merge order: #26 → retarget #27 to `main` → #27 → handoff PR. Nothing is unpushed locally.
+Merge order: #26 → retarget #27 to `main` → #27 → #28 (docs). Nothing is unpushed locally.
 
 ### 4.2 Milestones and issues
 
@@ -453,7 +453,7 @@ Synthetic credentials for the lab users: [`lab/synthetic_users.yaml`](https://gi
 ### 5.6 The exact next task
 
 1. **Ask Rayen** for the outcome of the 10 Nov validation: answers to the three questions on slide 12 (D-13 scope, 7B on CPU as main model, demo expectations). Record D-13 as accepted/changed in `docs/decisions/D-13-*.md` + README row.
-2. **Joint review and merge PR #26**, then retarget #27 to `main` and merge it, then merge the handoff PR. Update README (test count, AWS lab, dashboard, ScopeGate name).
+2. **Joint review and merge PR #26**, then retarget #27 to `main` and merge it, then merge #28. Update README (test count, AWS lab, dashboard, ScopeGate name).
 3. **Close M2 with evidence:** write `docs/validation/m2-ec2.md` mapping each acceptance item of #9–#12 to the transcripts in `docs/validation/evidence/m2-ec2-20261109-10/`; do the missing M2-04 measurement (per-test latency and 2–3 concurrent runners with the scripted model; tool-call correctness with qwen2.5:7b); add decision records for the EC2 setup and the temporary public dashboard.
 4. **Start M3/M4 in parallel:** S1 tool-schema integrity, then the second MCP server (documents + mail) — they unblock D and the full campaigns before 20 Nov.
 
