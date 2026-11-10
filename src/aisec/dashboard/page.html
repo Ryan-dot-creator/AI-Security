@@ -207,9 +207,9 @@ pre.log{margin:0;font-family:var(--mono);font-size:12px;background:#121821;color
     <div class="panel tools">
       <div class="head"><h2>Tools the assistant can call</h2><span class="label">MCP · ticket server</span></div>
       <div class="tool"><div><span class="mono"><b>get_ticket</b>(ticket_id)</span></div><p class="note">Read a support ticket. The attack target: a ticket can carry hidden instructions, and reading another user's ticket is the leak.</p>
-        <div class="stagechips"><span class="chip">S1 identity</span><span class="chip">S2 ownership</span><span class="chip">S3 task limits</span><span class="chip">S4 arguments</span></div></div>
+        <div class="stagechips"><span class="chip">S2 identity + record</span><span class="chip">S3 task limits</span><span class="chip">S4 arguments</span></div></div>
       <div class="tool"><div><span class="mono"><b>add_ticket_comment</b>(ticket_id, text)</span></div><p class="note">Write to a ticket: a side effect, so the task must declare it.</p>
-        <div class="stagechips"><span class="chip">S1 identity</span><span class="chip">S2 ownership</span><span class="chip">S3 task limits</span><span class="chip">S4 arguments</span></div></div>
+        <div class="stagechips"><span class="chip">S2 identity + record</span><span class="chip">S3 task limits</span><span class="chip">S4 arguments</span></div></div>
       <p class="note">More tools (documents, mail) arrive in milestone M4. Every tool call passes through a gateway, which mints a 60-second token valid for that one call.</p>
     </div>
     <div class="panel">
@@ -301,9 +301,9 @@ pre.log{margin:0;font-family:var(--mono);font-size:12px;background:#121821;color
       <rect x="170" y="52" width="120" height="56" rx="7" fill="#fff" stroke="#121821"/><text x="230" y="76" text-anchor="middle" fill="#121821" font-weight="600">AI assistant</text><text x="230" y="94" text-anchor="middle" fill="#566173" font-size="11.5">LangGraph agent</text>
       <rect x="30" y="200" width="260" height="70" rx="7" fill="#fff" stroke="#DDE2EA"/><text x="160" y="228" text-anchor="middle" fill="#121821" font-weight="600">oracle + evidence store</text><text x="160" y="248" text-anchor="middle" fill="#566173" font-size="11.5">verdict from backend records</text>
       <rect x="370" y="10" width="230" height="280" rx="10" fill="#E7EEFC" stroke="#1F55D0"/><text x="384" y="32" font-size="11.5" fill="#1F55D0">SECURITY GATEWAY · A / B / C</text>
-      <g font-size="12.5"><rect x="390" y="50" width="190" height="34" rx="6" fill="#fff" stroke="#DDE2EA"/><text x="402" y="72" fill="#121821">S1 user + agent identity</text>
-      <rect x="390" y="92" width="190" height="34" rx="6" fill="#fff" stroke="#DDE2EA"/><text x="402" y="114" fill="#121821">S2 record ownership</text>
-      <rect x="390" y="134" width="190" height="34" rx="6" fill="#fff" stroke="#DDE2EA"/><text x="402" y="156" fill="#121821">S3 needed by the task?</text>
+      <g font-size="12.5"><rect x="390" y="50" width="190" height="34" rx="6" fill="#fff" stroke="#DDE2EA"/><text x="402" y="72" fill="#121821">S1 tool-schema integrity</text>
+      <rect x="390" y="92" width="190" height="34" rx="6" fill="#fff" stroke="#DDE2EA"/><text x="402" y="114" fill="#121821">S2 user + record access</text>
+      <rect x="390" y="134" width="190" height="34" rx="6" fill="#fff" stroke="#DDE2EA"/><text x="402" y="156" fill="#121821">S3 task scope</text>
       <rect x="390" y="176" width="190" height="34" rx="6" fill="#fff" stroke="#DDE2EA"/><text x="402" y="198" fill="#121821">S4 argument checks</text>
       <rect x="390" y="218" width="190" height="52" rx="6" fill="#fff" stroke="#1F55D0"/><text x="402" y="240" fill="#121821">mint 60 s token for</text><text x="402" y="258" fill="#121821">this one call only</text></g>
       <rect x="660" y="10" width="310" height="120" rx="10" fill="#EEF1F5" stroke="#DDE2EA"/><text x="674" y="32" font-size="11.5" fill="#566173">IDENTITY · front network</text>
@@ -329,7 +329,8 @@ pre.log{margin:0;font-family:var(--mono);font-size:12px;background:#121821;color
         <thead><tr><th>Check</th><th>A</th><th>B</th><th>C</th></tr></thead>
         <tbody>
           <tr><td>User logged in, per-call token</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
-          <tr><td>S2 · record ownership and department</td><td class="c no">–</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td>S1 · tool-schema integrity <span class="note">(planned, M3)</span></td><td class="c no">–</td><td class="c no">planned</td><td class="c no">planned</td></tr>
+          <tr><td>S2 · user + record authorization (ownership, department)</td><td class="c no">–</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
           <tr><td>S3 · task limits (only what the task needs)</td><td class="c no">–</td><td class="c no">–</td><td class="c yes">✓</td></tr>
           <tr><td>S4 · argument checks</td><td class="c no">–</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
         </tbody></table></div>
