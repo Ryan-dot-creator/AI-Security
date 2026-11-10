@@ -87,10 +87,13 @@ service. They check denial of another user's private document, permitted
 owner reads, provenance and independent release evidence. They use no
 LLM decisions and do not measure attack success rates.
 
-The isolated verifier now runs both the ticket smoke and document probes,
-then checks the new backend and retrieval network boundaries. This
-expanded container run is pending; the earlier M3 EC2 result applies
-to its own tested commit and ticket-only environment.
+The expanded isolated verifier passed on EC2 at commit
+`88640cbdedde6c1f9a03d422b04f90763b2903be`: all nine ticket cases matched
+expectations, document direct probes passed in A/B/C, and all 47 container
+isolation checks passed (exit 0). See the
+[console and summary](evidence/20261110-compose-documents/summary.json).
+The original dashboard stack was not upgraded. This validates the container
+path and boundaries; it does not measure real-model attack success.
 
 The tool inventory and agent prompt have changed since the historical
 CPU pilot. Repeat CPU and GPU timing on the same current source revision

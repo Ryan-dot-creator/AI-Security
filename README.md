@@ -8,7 +8,7 @@ platform that attacks the whole system, and oracles that decide independently wh
 **Status:** IAM, OPA policy, PostgreSQL state and task control have passed local tests and an
 [isolated EC2 Compose check](docs/validation/evidence/20261110-compose-m3/summary.json).
 [Permission-aware document retrieval](docs/validation/m4-document-retrieval.md) is implemented and
-validated natively. Mail, restricted execution, approval/export controls and full campaigns remain in progress.
+validated natively and in an isolated EC2 Compose run. Mail, restricted execution, approval/export controls and full campaigns remain in progress.
 
 ## Documents
 
