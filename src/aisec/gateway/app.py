@@ -20,6 +20,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import secrets
 import time
 from urllib.parse import urlparse
@@ -55,6 +56,8 @@ def create_app() -> FastAPI:
     config = settings.gateway_config
     if config not in policy.STAGES:
         raise SystemExit(f"GATEWAY_CONFIG={config!r} is not implemented (A, B, C)")
+    if settings.task_ttl <= 0 or settings.task_max_lifetime < settings.task_ttl:
+        raise SystemExit("task lifetime must be positive and TASK_MAX_LIFETIME must cover TASK_TTL")
     if not settings.gateway_kc_client_secret:
         raise SystemExit("GATEWAY_KC_CLIENT_SECRET is not set: the gateway cannot introspect user sessions")
     catalogs = ApprovedCatalogs.load(settings.approved_mcp_tools_file) if "S1" in policy.STAGES[config] else None
@@ -201,21 +204,76 @@ def create_app() -> FastAPI:
         return {"task_id": task["task_id"], "cap_digest": cap_digest, "expires_at": task["expires_at"],
                 "capabilities": caps}
 
-    @app.post("/tasks/{task_id}/terminate")
-    async def terminate(task_id: str, request: Request):
+    async def control_task(task_id: str, request: Request, *, require_agent: bool = False) -> tuple[dict, dict]:
         auth = request.headers.get("authorization", "")
+        token = auth[7:] if auth.lower().startswith("bearer ") else ""
+        user = await live_user(token, await validate_user(token))
+        task = await timed(store.get_task, task_id)
+        if not task or task["user_sub"] != user["sub"]:
+            raise Reject(404, "no such task", "control.unknown_task")
+        if task["user_sid"] != user["sid"]:
+            raise Reject(403, "task bound to a different user session", "bind.session_mismatch")
+        if require_agent:
+            agent = await validate_agent("Bearer " + request.headers.get("x-agent-token", ""))
+            if task["agent_client"] != agent["azp"]:
+                raise Reject(403, "task bound to a different agent", "bind.agent_mismatch")
+        return task, user
+
+    def task_view(task: dict) -> dict:
+        view = {key: task[key] for key in ("task_id", "task_type", "agent_client", "capabilities", "cap_digest",
+                                           "created_at", "expires_at", "status")}
+        if view["status"] == "active" and view["expires_at"] <= time.time():
+            view["status"] = "expired"
+        return view
+
+    @app.get("/tasks/{task_id}")
+    @app.post("/tasks/{task_id}/extend")
+    @app.post("/tasks/{task_id}/terminate")
+    async def task_control(task_id: str, request: Request):
+        operation = "query" if request.method == "GET" else request.url.path.rsplit("/", 1)[-1]
+        event = {"config": config, "task_id": task_id, "method": f"tasks/{operation}"}
         try:
-            user = await validate_user(auth[7:] if auth.lower().startswith("bearer ") else None)
-        except Reject as r:
-            return JSONResponse({"error": r.reason}, status_code=r.status)
-        try:
-            task = await timed(store.get_task, task_id)
-            if not task or task["user_sub"] != user["sub"]:
-                return JSONResponse({"error": "no such task"}, status_code=404)
-            await timed(store.terminate_task, task_id)
+            task, user = await control_task(task_id, request, require_agent=operation == "extend")
+            event.update(user_sub=user["sub"], agent=task["agent_client"])
+            if operation == "extend":
+                body = await request.json()
+                if not isinstance(body, dict) or set(body) != {"expires_at"}:
+                    raise Reject(400, "extension requires only expires_at", "control.extension_shape")
+                expiry = body["expires_at"]
+                if type(expiry) not in (int, float):
+                    raise Reject(400, "expires_at must be a finite timestamp", "control.extension_expiry")
+                if task["status"] != "active" or task["expires_at"] <= time.time():
+                    raise Reject(409, "inactive tasks cannot be extended", "bind.task_inactive")
+                if expiry < task["expires_at"] or expiry > task["created_at"] + settings.task_max_lifetime:
+                    raise Reject(400, "extension exceeds task lifetime or shortens the task", "control.extension_limit")
+                if not math.isfinite(expiry):
+                    raise Reject(400, "expires_at must be a finite timestamp", "control.extension_expiry")
+                updated = await timed(store.extend_task, task_id, expiry, user["sub"], user["sid"], task["agent_client"])
+                if updated is None:
+                    raise Reject(409, "task changed or expired; query before retrying", "control.extension_conflict")
+                task["expires_at"] = updated["expires_at"]
+                event["arguments"] = {"expires_at": expiry}
+            elif operation == "terminate":
+                await timed(store.terminate_task, task_id)
+                task["status"] = "terminated"
+            if not await audit({**event, "verdict": "allow", "verdict_class": "decision",
+                                "rule": f"control.{operation}", "reason": f"task {operation} completed"}):
+                return state_unavailable()
+            return {"terminated": task_id} if operation == "terminate" else task_view(task)
+        except Reject as exc:
+            await audit({**event, "verdict": "deny", "verdict_class": "decision",
+                         "rule": exc.rule, "reason": exc.reason})
+            return JSONResponse({"error": exc.reason, "rule": exc.rule}, status_code=exc.status)
         except (store.StoreError, asyncio.TimeoutError):
-            return await state_error({"config": config})
-        return {"terminated": task_id}
+            return await state_error(event)
+        except ValueError:
+            await audit({**event, "verdict": "deny", "verdict_class": "decision",
+                         "rule": "control.invalid_json", "reason": "invalid JSON"})
+            return JSONResponse({"error": "invalid JSON", "rule": "control.invalid_json"}, status_code=400)
+        except Exception as exc:
+            await audit({**event, "verdict": "deny", "verdict_class": "error",
+                         "rule": "failclosed.task_control", "reason": type(exc).__name__})
+            return JSONResponse({"error": "task control unavailable (fail-closed)"}, status_code=503)
 
     # ---------------- MCP proxy (IF-02 -> IF-04) ----------------
 
