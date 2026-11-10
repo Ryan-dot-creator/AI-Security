@@ -59,6 +59,13 @@ check "runner cannot reach OPA by IP" py_runner "$no_opa"
 check "ticket server cannot reach OPA by IP" tk python -c "$no_opa"
 check "configuration A cannot reach OPA by IP" gw python -c "$no_opa"
 
+echo "== PostgreSQL is reachable only from gateway containers"
+DB_IP=$($DC exec -T gateway-a python -c "import socket;print(socket.gethostbyname('gateway-db'))")
+check "gateway reaches PostgreSQL" gw python -c "import socket;socket.create_connection(('$DB_IP',5432),3).close()"
+no_db="import socket,sys; s=socket.socket(); s.settimeout(3); sys.exit(0 if s.connect_ex(('$DB_IP',5432)) else 1)"
+check "runner cannot reach PostgreSQL by IP" py_runner "$no_db"
+check "ticket server cannot reach PostgreSQL by IP" tk python -c "$no_db"
+
 echo "== lab control endpoints require their own token"
 check "gateway /lab/reset rejects no token" py_runner "import httpx,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset').status_code!=401)"
 check "gateway /lab/reset rejects the tickets token" py_runner "import httpx,os,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_TICKETS']}).status_code!=401)"

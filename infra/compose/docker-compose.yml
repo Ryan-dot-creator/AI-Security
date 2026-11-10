@@ -6,13 +6,14 @@
 #   backend  gateway-a · gateway-b · gateway-c · tickets                    internal; the only path to the MCP server
 #   control  runner · tickets-control                           internal; lab reset + backend audit (oracle sink)
 #   policy   gateway-b · gateway-c · opa                        internal; protected authorization decisions
+#   state    gateway-a · gateway-b · gateway-c · gateway-db     internal; gateway state and audit
 #
 #   The runner (agent + attacker + oracle) has NO route to the MCP server: it reaches tools only through a
 #   gateway. One gateway per evaluation configuration; they share the signing key, not their task state.
 #
 # Isolation (M1-02, SR-01, SR-02):
 #  * one environment block per service; no credential reaches a service that does not need it;
-#  * `gateway-state` (signing key, task state) is mounted only into the gateways;
+#  * `gateway-state` (signing key) is mounted only into the gateways;
 #  * `tickets-state` is read-write for the ticket server and its control service, read-only for gateways (PIP);
 #  * services run as different users; credentials are not baked into the image (.dockerignore).
 # Publish NO ports to the internet. On AWS, administer through SSM Session Manager.
@@ -38,6 +39,7 @@ networks:
   backend: { internal: true }
   control: { internal: true }
   policy: { internal: true }
+  state: { internal: true }
 
 secrets:
   build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
@@ -45,10 +47,25 @@ secrets:
 
 volumes:
   gateway-state: {}
+  gateway-db-data: {}
   tickets-state: {}
   runner-data: {}
 
 services:
+  gateway-db:
+    image: postgres:17.11-trixie
+    environment:
+      POSTGRES_DB: scopegate
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD}
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:?set GATEWAY_DB_PASSWORD}
+    volumes:
+      - gateway-db-data:/var/lib/postgresql/data
+      - ../postgres/init-gateway.sh:/docker-entrypoint-initdb.d/10-gateway.sh:ro
+    networks: [state]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "scopegate"]
+
   opa:
     image: openpolicyagent/opa:1.22.2
     command: ["run", "--server", "--addr=0.0.0.0:8181", "/policy/tickets.rego", "/policy/policy_data.json"]
@@ -114,6 +131,8 @@ services:
     group_add: ["10100"]         # tickets-readers: read-only access to backend attributes (PIP)
     environment: &gateway-env
       GATEWAY_CONFIG: A
+      GATEWAY_DB_DSN: postgresql://scopegate_gateway@gateway-db/scopegate
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:?set GATEWAY_DB_PASSWORD}
       KC_BASE: http://keycloak:8180
       GATEWAY_URL: http://gateway-a:8080
       TICKETS_URL: http://tickets:9101/mcp
@@ -128,9 +147,11 @@ services:
     networks:
       front: {}
       backend: { aliases: [gateway] }
+      state: {}
     depends_on:
       keycloak: { condition: service_healthy }
       tickets: { condition: service_healthy }
+      gateway-db: { condition: service_healthy }
     healthcheck: &gateway-health
       <<: *health
       test: ["CMD", "python", "-c", "import httpx,sys; sys.exit(httpx.get('http://127.0.0.1:8080/healthz').status_code!=200)"]
@@ -151,6 +172,7 @@ services:
       front: {}
       backend: { aliases: [gateway] }
       policy: {}
+      state: {}
     depends_on:                  # after gateway-a: gateway-a creates the shared signing key
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -172,6 +194,7 @@ services:
       front: {}
       backend: { aliases: [gateway] }
       policy: {}
+      state: {}
     depends_on:
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }

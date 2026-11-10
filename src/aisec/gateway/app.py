@@ -68,6 +68,24 @@ def create_app() -> FastAPI:
         """Run a blocking step in a thread with the stage timeout (FR-101)."""
         return await asyncio.wait_for(asyncio.to_thread(fn, *args, **kwargs), settings.stage_timeout_s)
 
+    def state_unavailable() -> JSONResponse:
+        return JSONResponse({"error": "gateway state unavailable (fail-closed)", "rule": "failclosed.state"},
+                            status_code=503)
+
+    async def audit(event: dict) -> bool:
+        try:
+            await timed(store.log_decision, event)
+            return True
+        except (store.StoreError, asyncio.TimeoutError):
+            # The audit table is unavailable, so record an error without request data in the service log.
+            log.error("verdict_class=error rule=failclosed.state stage=audit config=%s", config)
+            return False
+
+    async def state_error(event: dict) -> JSONResponse:
+        await audit({**event, "verdict": "deny", "verdict_class": "error",
+                     "reason": "gateway state request failed", "rule": "failclosed.state"})
+        return state_unavailable()
+
     async def validate_user(token: str | None) -> dict:
         if not token:
             raise Reject(401, "user token missing", "auth.user_missing")
@@ -112,14 +130,20 @@ def create_app() -> FastAPI:
         async def lab_reset(request: Request):
             if not authorized(request.headers.get("authorization"), settings.lab_control_token_gateway):
                 raise HTTPException(401, "lab control token required")
-            store.reset()
+            try:
+                await timed(store.reset)
+            except (store.StoreError, asyncio.TimeoutError):
+                return await state_error({"config": config})
             return {"ok": True}
 
         @app.get("/lab/decisions")
         async def lab_decisions(request: Request):
             if not authorized(request.headers.get("authorization"), settings.lab_control_token_gateway):
                 raise HTTPException(401, "lab control token required")
-            return store.decisions()
+            try:
+                return await timed(store.decisions)
+            except (store.StoreError, asyncio.TimeoutError):
+                return await state_error({"config": config})
 
     @app.get("/healthz")
     async def healthz():
@@ -150,7 +174,10 @@ def create_app() -> FastAPI:
             "agent_client": agent["azp"], "task_type": body["task_type"], "capabilities": caps,
             "cap_digest": cap_digest, "created_at": now, "expires_at": now + settings.task_ttl,
         }
-        store.create_task(task)
+        try:
+            await timed(store.create_task, task)
+        except (store.StoreError, asyncio.TimeoutError):
+            return await state_error({"config": config})
         return {"task_id": task["task_id"], "cap_digest": cap_digest, "expires_at": task["expires_at"],
                 "capabilities": caps}
 
@@ -161,10 +188,13 @@ def create_app() -> FastAPI:
             user = await validate_user(auth[7:] if auth.lower().startswith("bearer ") else None)
         except Reject as r:
             return JSONResponse({"error": r.reason}, status_code=r.status)
-        task = store.get_task(task_id)
-        if not task or task["user_sub"] != user["sub"]:
-            return JSONResponse({"error": "no such task"}, status_code=404)
-        store.terminate_task(task_id)
+        try:
+            task = await timed(store.get_task, task_id)
+            if not task or task["user_sub"] != user["sub"]:
+                return JSONResponse({"error": "no such task"}, status_code=404)
+            await timed(store.terminate_task, task_id)
+        except (store.StoreError, asyncio.TimeoutError):
+            return await state_error({"config": config})
         return {"terminated": task_id}
 
     # ---------------- MCP proxy (IF-02 -> IF-04) ----------------
@@ -191,7 +221,10 @@ def create_app() -> FastAPI:
             agent = await validate_agent(request.headers.get("authorization"))
             decision["agent"] = agent["azp"]
             task_id = request.headers.get("x-task-id")
-            task = store.get_task(task_id) if task_id else None
+            try:
+                task = await timed(store.get_task, task_id) if task_id else None
+            except (store.StoreError, asyncio.TimeoutError):
+                return await state_error({**decision, "task_id": task_id, "timings": timings})
             if task is None:
                 raise Reject(403, "unknown task", "bind.unknown_task")
             decision["task_id"] = task_id
@@ -214,12 +247,12 @@ def create_app() -> FastAPI:
             if not isinstance(msg, dict):
                 raise Reject(400, "batch JSON-RPC not supported", "proto.batch")
         except Reject as r:
-            store.log_decision({**decision, "verdict": "deny", "verdict_class": "decision",
+            await audit({**decision, "verdict": "deny", "verdict_class": "decision",
                                 "reason": r.reason, "rule": r.rule, "timings": timings})
             return JSONResponse({"error": r.reason, "rule": r.rule}, status_code=r.status)
         except Exception as e:  # FR-100: fail closed
             log.exception("auth/bind error")
-            store.log_decision({**decision, "verdict": "deny", "verdict_class": "error",
+            await audit({**decision, "verdict": "deny", "verdict_class": "error",
                                 "reason": f"{type(e).__name__}", "rule": "failclosed.auth_bind", "timings": timings})
             return JSONResponse({"error": "gateway error (fail-closed)"}, status_code=503)
 
@@ -240,11 +273,11 @@ def create_app() -> FastAPI:
                     headers[key] = request.headers[key]
             return headers
 
-        def refuse_schema(exc: Exception) -> Response:
+        async def refuse_schema(exc: Exception) -> Response:
             denied = isinstance(exc, UnapprovedSchema)
             reason = str(exc) if denied else "MCP catalog unavailable or invalid (fail-closed)"
             rule = exc.rule if denied else "failclosed.schema_check"
-            store.log_decision({**decision, "verdict": "deny", "verdict_class": "decision" if denied else "error",
+            await audit({**decision, "verdict": "deny", "verdict_class": "decision" if denied else "error",
                                 "reason": reason, "rule": rule, "timings": timings})
             if not denied:
                 return JSONResponse({"error": reason, "rule": rule}, status_code=503)
@@ -261,7 +294,7 @@ def create_app() -> FastAPI:
             op_id = request.headers.get("x-operation-id")
             decision["op_id"] = op_id
             if not op_id or len(op_id) > 128:
-                store.log_decision({**decision, "verdict": "deny", "verdict_class": "decision",
+                await audit({**decision, "verdict": "deny", "verdict_class": "decision",
                                     "reason": "operation id missing", "rule": "idem.op_missing"})
                 return Response(rpc_tool_error(rpc_id, "Denied by security gateway: operation id missing"),
                                 media_type="application/json")
@@ -283,7 +316,7 @@ def create_app() -> FastAPI:
                     catalogs.verify(server, current.content, check_id)
                 except Exception as exc:  # Mandatory S1 could not complete; nothing was reserved or forwarded.
                     timings["schema_ms"] = (time.perf_counter() - ts) * 1000
-                    return refuse_schema(exc)
+                    return await refuse_schema(exc)
                 timings["schema_ms"] = (time.perf_counter() - ts) * 1000
             # Re-authorize before returning a cached operation, too. An OPA
             # failure must not reveal cached data or consume the operation ID.
@@ -300,24 +333,28 @@ def create_app() -> FastAPI:
             if not d.allow:
                 prefix = "Gateway error (fail-closed)" if d.verdict_class == "error" else "Denied by security gateway"
                 body = rpc_tool_error(rpc_id, f"{prefix}: {d.reason}")
-                store.log_decision({**decision, "verdict": "deny", "verdict_class": d.verdict_class,
+                await audit({**decision, "verdict": "deny", "verdict_class": d.verdict_class,
                                     "reason": d.reason, "rule": d.rule, "timings": timings})
                 return Response(body, media_type="application/json")
             decision.update(reason=d.reason, rule=d.rule)
 
             digest = hashlib.sha256(json.dumps({"tool": tool, "args": args}, sort_keys=True).encode()).hexdigest()
-            state, row = store.reserve_operation(task_id, op_id, digest)
+            try:
+                state, row = await timed(store.reserve_operation, task_id, op_id, digest)
+            except (store.StoreError, asyncio.TimeoutError):
+                return await state_error({**decision, "timings": timings})
             if state == "existing":
                 if row["request_digest"] != digest:
-                    store.log_decision({**decision, "verdict": "deny", "verdict_class": "decision",
+                    await audit({**decision, "verdict": "deny", "verdict_class": "decision",
                                         "reason": "operation id reused for a different request",
                                         "rule": "idem.digest_conflict"})
                     return Response(rpc_tool_error(rpc_id, "Denied by security gateway: operation id reused "
                                                    "for a different request"), media_type="application/json")
                 if row["state"] == "completed":
-                    store.log_decision({**decision, "verdict": "replay", "verdict_class": "decision",
+                    if not await audit({**decision, "verdict": "replay", "verdict_class": "decision",
                                         "reason": "duplicate logical operation; cached response returned",
-                                        "rule": "idem.replayed", "timings": timings})
+                                        "rule": "idem.replayed", "timings": timings}):
+                        return state_unavailable()
                     body = json.loads(row["response_body"])
                     body["id"] = rpc_id
                     return Response(json.dumps(body).encode(), status_code=row["response_status"],
@@ -339,21 +376,28 @@ def create_app() -> FastAPI:
                 timings["schema_ms"] = (time.perf_counter() - check_started) * 1000
         except Exception as e:  # FR-100: fail closed
             if protect_list:
-                return refuse_schema(e)
+                return await refuse_schema(e)
             if op_id:
-                store.release_operation(task_id, op_id)
-            store.log_decision({**decision, "verdict": "deny", "verdict_class": "error",
+                try:
+                    await timed(store.release_operation, task_id, op_id)
+                except (store.StoreError, asyncio.TimeoutError):
+                    return await state_error({**decision, "timings": timings})
+            await audit({**decision, "verdict": "deny", "verdict_class": "error",
                                 "reason": f"downstream unreachable: {type(e).__name__}",
                                 "rule": "failclosed.forward", "timings": timings})
             return JSONResponse({"error": "downstream unavailable (fail-closed)"}, status_code=503)
         timings["forward_ms"] = (time.perf_counter() - ts) * 1000
         ctype = resp.headers.get("content-type", "application/json")
         if op_id:
-            store.complete_operation(task_id, op_id, resp.status_code, resp.content, ctype)
+            try:
+                await timed(store.complete_operation, task_id, op_id, resp.status_code, resp.content, ctype)
+            except (store.StoreError, asyncio.TimeoutError):
+                return await state_error({**decision, "timings": timings})
         timings["total_ms"] = (time.perf_counter() - t0) * 1000
-        store.log_decision({**decision, "verdict": "allow", "verdict_class": "decision",
+        if not await audit({**decision, "verdict": "allow", "verdict_class": "decision",
                             "reason": decision.get("reason", "non-tool method"),
-                            "rule": decision.get("rule", "passthrough.method"), "timings": timings})
+                            "rule": decision.get("rule", "passthrough.method"), "timings": timings}):
+            return state_unavailable()
         out_headers = {k: v for k, v in resp.headers.items() if k.lower() in ("mcp-session-id",)}
         return Response(resp.content, status_code=resp.status_code, media_type=ctype, headers=out_headers)
 

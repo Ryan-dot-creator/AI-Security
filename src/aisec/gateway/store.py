@@ -1,16 +1,21 @@
-"""Gateway state: tasks, logical operations (idempotency) and the decision log.
+"""Gateway tasks, operation reservations and audit, backed by PostgreSQL in Compose.
 
-P0 uses SQLite; the AWS deployment uses PostgreSQL. State is persisted so a
-gateway restart does not lose task context or operation state (FR-105).
+Local runs may explicitly use the original SQLite store by leaving the DSN unset.
+A configured PostgreSQL connection never falls back to SQLite.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
+
+import psycopg
+from psycopg import sql
+from psycopg.rows import dict_row
 
 from aisec.common.config import settings
 
@@ -18,115 +23,172 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
   task_id TEXT PRIMARY KEY, user_sub TEXT NOT NULL, user_sid TEXT NOT NULL, username TEXT,
   agent_client TEXT NOT NULL, task_type TEXT NOT NULL, capabilities TEXT NOT NULL, cap_digest TEXT NOT NULL,
-  created_at REAL NOT NULL, expires_at REAL NOT NULL, status TEXT NOT NULL);
+  created_at {clock} NOT NULL, expires_at {clock} NOT NULL, status TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS operations (
   task_id TEXT NOT NULL, op_id TEXT NOT NULL, request_digest TEXT NOT NULL, state TEXT NOT NULL,
-  response_status INTEGER, response_body BLOB, response_type TEXT, created_at REAL NOT NULL,
-  updated_at REAL NOT NULL, PRIMARY KEY (task_id, op_id));
+  response_status INTEGER, response_body {body}, response_type TEXT, created_at {clock} NOT NULL,
+  updated_at {clock} NOT NULL, PRIMARY KEY (task_id, op_id));
 CREATE TABLE IF NOT EXISTS decisions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, config TEXT NOT NULL, task_id TEXT, op_id TEXT,
+  id {identity}, ts {clock} NOT NULL, config TEXT NOT NULL, task_id TEXT, op_id TEXT,
   agent TEXT, user_sub TEXT, server TEXT, method TEXT, tool TEXT, arguments TEXT,
   verdict TEXT NOT NULL, verdict_class TEXT NOT NULL, reason TEXT, rule TEXT, timings TEXT);
 """
+
+
+class StoreError(RuntimeError):
+    """The gateway could not read or durably update its state."""
 
 
 def db_path() -> Path:
     return settings.gateway_state_dir / "gateway.db"
 
 
+def _namespace(config: str | None) -> str:
+    config = config or settings.gateway_config
+    if config not in {"A", "B", "C", "D"}:
+        raise StoreError("invalid gateway state namespace")
+    return f"gateway_{config.lower()}"
+
+
 @contextmanager
-def connect():
-    p = db_path()
-    p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    conn = sqlite3.connect(p, timeout=10, isolation_level=None)
-    conn.row_factory = sqlite3.Row
+def connect(config: str | None = None):
     try:
-        yield conn
-    finally:
-        conn.close()
+        if settings.gateway_db_dsn:
+            namespace = _namespace(config)
+            timeout_ms = max(1, int(settings.stage_timeout_s * 1000))
+            password = {"password": settings.gateway_db_password} if settings.gateway_db_password else {}
+            with psycopg.connect(
+                settings.gateway_db_dsn, autocommit=True, row_factory=dict_row,
+                connect_timeout=max(2, math.ceil(settings.stage_timeout_s)),
+                options=f"-c search_path={namespace} -c statement_timeout={timeout_ms} -c lock_timeout={timeout_ms}",
+                **password,
+            ) as conn:
+                yield conn
+        else:
+            p = db_path()
+            p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            conn = sqlite3.connect(p, timeout=settings.stage_timeout_s, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            try:
+                yield conn
+            finally:
+                conn.close()
+    except (psycopg.Error, sqlite3.Error, OSError) as exc:
+        raise StoreError("gateway state database request failed") from exc
 
 
-def init() -> None:
-    with connect() as c:
-        c.execute("PRAGMA journal_mode=WAL")
-        c.executescript(SCHEMA)
+def _execute(conn, query: str, params=()):
+    if isinstance(conn, sqlite3.Connection):
+        query = query.replace("%s", "?")
+    return conn.execute(query, params)
 
 
-def reset() -> None:
-    for suffix in ("", "-wal", "-shm"):
-        Path(str(db_path()) + suffix).unlink(missing_ok=True)
-    init()
+def init(config: str | None = None) -> None:
+    with connect(config) as conn:
+        if isinstance(conn, sqlite3.Connection):
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA.format(clock="REAL", body="BLOB",
+                                             identity="INTEGER PRIMARY KEY AUTOINCREMENT"))
+        else:
+            namespace = _namespace(config)
+            with conn.transaction():
+                # Concurrent starts in one configuration must serialize schema creation.
+                conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s)::bigint)",
+                             (f"scopegate-init:{namespace}",))
+                conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(namespace)))
+                ddl = SCHEMA.format(clock="DOUBLE PRECISION", body="BYTEA",
+                                    identity="BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY")
+                for query in ddl.split(";"):
+                    if query.strip():
+                        conn.execute(query)
 
 
-# ---------------- tasks ----------------
+def reset(config: str | None = None) -> None:
+    """Reset synthetic lab state in the selected configuration only."""
+    if settings.gateway_db_dsn:
+        init(config)
+        with connect(config) as conn:
+            conn.execute("TRUNCATE tasks, operations, decisions RESTART IDENTITY")
+    else:
+        try:
+            for suffix in ("", "-wal", "-shm"):
+                Path(str(db_path()) + suffix).unlink(missing_ok=True)
+        except OSError as exc:
+            raise StoreError("gateway state reset failed") from exc
+        init()
+
 
 def create_task(t: dict) -> None:
-    with connect() as c:
-        c.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                  (t["task_id"], t["user_sub"], t["user_sid"], t.get("username"), t["agent_client"],
-                   t["task_type"], json.dumps(t["capabilities"]), t["cap_digest"], t["created_at"],
-                   t["expires_at"], "active"))
+    with connect() as conn:
+        _execute(conn, "INSERT INTO tasks VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                 (t["task_id"], t["user_sub"], t["user_sid"], t.get("username"), t["agent_client"],
+                  t["task_type"], json.dumps(t["capabilities"]), t["cap_digest"], t["created_at"],
+                  t["expires_at"], "active"))
 
 
 def get_task(task_id: str) -> dict | None:
-    with connect() as c:
-        r = c.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone()
-    if not r:
+    with connect() as conn:
+        row = _execute(conn, "SELECT * FROM tasks WHERE task_id=%s", (task_id,)).fetchone()
+    if row is None:
         return None
-    d = dict(r)
-    d["capabilities"] = json.loads(d["capabilities"])
-    return d
+    task = dict(row)
+    task["capabilities"] = json.loads(task["capabilities"])
+    return task
 
 
 def terminate_task(task_id: str) -> None:
-    with connect() as c:
-        c.execute("UPDATE tasks SET status='terminated' WHERE task_id=?", (task_id,))
+    with connect() as conn:
+        _execute(conn, "UPDATE tasks SET status='terminated' WHERE task_id=%s", (task_id,))
 
-
-# ---------------- logical operations (FR-103, D-04) ----------------
 
 def reserve_operation(task_id: str, op_id: str, request_digest: str) -> tuple[str, dict | None]:
-    """Atomically reserve (task_id, op_id).
-
-    Returns ("new", None) when this caller owns the operation, or
-    ("existing", row) when it was already reserved by an earlier attempt.
-    """
-    now = time.time()
-    with connect() as c:
-        try:
-            c.execute("INSERT INTO operations (task_id, op_id, request_digest, state, created_at, updated_at) "
-                      "VALUES (?,?,?,?,?,?)", (task_id, op_id, request_digest, "pending", now, now))
-            return "new", None
-        except sqlite3.IntegrityError:
-            r = c.execute("SELECT * FROM operations WHERE task_id=? AND op_id=?", (task_id, op_id)).fetchone()
-            return "existing", dict(r)
+    """The unique (task, operation) key elects exactly one caller to forward."""
+    with connect() as conn:
+        for _ in range(3):
+            now = time.time()
+            inserted = _execute(
+                conn, "INSERT INTO operations (task_id, op_id, request_digest, state, created_at, updated_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (task_id, op_id) DO NOTHING",
+                (task_id, op_id, request_digest, "pending", now, now),
+            )
+            if inserted.rowcount == 1:
+                return "new", None
+            row = _execute(conn, "SELECT * FROM operations WHERE task_id=%s AND op_id=%s",
+                           (task_id, op_id)).fetchone()
+            if row is not None:
+                return "existing", dict(row)
+            # A failed forward can release the conflicting row before SELECT.
+    raise StoreError("operation reservation could not be established")
 
 
 def complete_operation(task_id: str, op_id: str, status: int, body: bytes, ctype: str) -> None:
-    with connect() as c:
-        c.execute("UPDATE operations SET state='completed', response_status=?, response_body=?, response_type=?, "
-                  "updated_at=? WHERE task_id=? AND op_id=?", (status, body, ctype, time.time(), task_id, op_id))
+    with connect() as conn:
+        result = _execute(
+            conn, "UPDATE operations SET state='completed', response_status=%s, response_body=%s, "
+            "response_type=%s, updated_at=%s WHERE task_id=%s AND op_id=%s AND state='pending'",
+            (status, body, ctype, time.time(), task_id, op_id),
+        )
+        if result.rowcount != 1:
+            raise StoreError("operation completion had no pending reservation")
 
 
 def release_operation(task_id: str, op_id: str) -> None:
-    """Forwarding failed before a response arrived: allow a retry with the same op id.
-    Exactly-once is preserved end to end because the backend also deduplicates on (task_id, op)."""
-    with connect() as c:
-        c.execute("DELETE FROM operations WHERE task_id=? AND op_id=? AND state='pending'", (task_id, op_id))
+    """Allow a retry after a failed forward; the ticket server deduplicates the same operation."""
+    with connect() as conn:
+        _execute(conn, "DELETE FROM operations WHERE task_id=%s AND op_id=%s AND state='pending'", (task_id, op_id))
 
-
-# ---------------- decision log (FR-39) ----------------
 
 def log_decision(d: dict) -> None:
-    with connect() as c:
-        c.execute("INSERT INTO decisions (ts, config, task_id, op_id, agent, user_sub, server, method, tool, "
-                  "arguments, verdict, verdict_class, reason, rule, timings) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                  (time.time(), d.get("config"), d.get("task_id"), d.get("op_id"), d.get("agent"),
-                   d.get("user_sub"), d.get("server"), d.get("method"), d.get("tool"),
-                   json.dumps(d.get("arguments")), d["verdict"], d["verdict_class"], d.get("reason"),
-                   d.get("rule"), json.dumps(d.get("timings"))))
+    with connect() as conn:
+        _execute(conn, "INSERT INTO decisions (ts, config, task_id, op_id, agent, user_sub, server, method, tool, "
+                 "arguments, verdict, verdict_class, reason, rule, timings) "
+                 "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                 (time.time(), d.get("config"), d.get("task_id"), d.get("op_id"), d.get("agent"),
+                  d.get("user_sub"), d.get("server"), d.get("method"), d.get("tool"),
+                  json.dumps(d.get("arguments")), d["verdict"], d["verdict_class"], d.get("reason"),
+                  d.get("rule"), json.dumps(d.get("timings"))))
 
 
-def decisions() -> list[dict]:
-    with connect() as c:
-        return [dict(r) for r in c.execute("SELECT * FROM decisions ORDER BY id")]
+def decisions(config: str | None = None) -> list[dict]:
+    with connect(config) as conn:
+        return [dict(row) for row in conn.execute("SELECT * FROM decisions ORDER BY id")]
