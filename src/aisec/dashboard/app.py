@@ -33,7 +33,7 @@ STATUS_DIR = Path(os.environ.get("STATUS_DIR", "/var/lib/aisec/status"))
 REQUEST_DIR = Path(os.environ.get("REQUEST_DIR", "/var/lib/aisec/requests"))
 STALE_AFTER = 30
 
-app = FastAPI(title="AI Agent Security Lab", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="ScopeGate", docs_url=None, redoc_url=None, openapi_url=None)
 log = logging.getLogger("aisec.dashboard")
 
 
@@ -54,7 +54,7 @@ async def auth(request: Request, call_next):
             except ValueError:
                 ok = False
         if not ok:
-            return Response("login required", status_code=401, headers={"WWW-Authenticate": 'Basic realm="AI Agent Security Lab"'})
+            return Response("login required", status_code=401, headers={"WWW-Authenticate": 'Basic realm="ScopeGate"'})
     response = await call_next(request)
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"

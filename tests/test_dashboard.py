@@ -108,7 +108,7 @@ def test_app_endpoints(var, monkeypatch):
     c = TestClient(appmod.app)
     assert c.get("/healthz").json() == {"ok": True}
     assert c.get("/api/data").json()["runs"][0]["id"] == "20261110T000000-aaaaaa"
-    assert "AI Agent Security Lab" in c.get("/").text
+    assert "ScopeGate" in c.get("/").text
     assert c.get("/export").headers["content-disposition"].startswith("attachment")
     assert c.get("/docs").status_code == 404
 
