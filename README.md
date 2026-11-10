@@ -43,7 +43,9 @@ tests/           59 tests — oracle validation, token conformance, binding, ide
 
 ## Quick start (local)
 
-Requires Java 21, Python ≥ 3.12 and [uv](https://docs.astral.sh/uv/).
+Requires Java 21, Python ≥ 3.12, [uv](https://docs.astral.sh/uv/) and
+[OPA 1.22.2](https://github.com/open-policy-agent/opa/releases/tag/v1.22.2).
+Run `infra/scripts/opa-local.sh` in a separate terminal before testing.
 
 ```bash
 infra/scripts/keycloak-local.sh --reset                      # downloads + verifies Keycloak 26.8.0
@@ -64,8 +66,8 @@ Evidence for each run is written to `var/runs/<timestamp>/`. To contribute, read
 
 ## Quick start (containers)
 
-Requires Docker with Compose v2. Builds one image and starts Keycloak, two gateways (A, B), the ticket
-MCP server and its lab-control service. Nothing is published to the host network.
+Requires Docker with Compose v2. Builds one project image and starts Keycloak, OPA, gateways A/B/C,
+the ticket MCP server and its lab-control service. Nothing is published to the host network.
 
 ```bash
 cd infra/compose

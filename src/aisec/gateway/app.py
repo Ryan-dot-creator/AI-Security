@@ -285,6 +285,26 @@ def create_app() -> FastAPI:
                     timings["schema_ms"] = (time.perf_counter() - ts) * 1000
                     return refuse_schema(exc)
                 timings["schema_ms"] = (time.perf_counter() - ts) * 1000
+            # Re-authorize before returning a cached operation, too. An OPA
+            # failure must not reveal cached data or consume the operation ID.
+            ts = time.perf_counter()
+            try:
+                d = await asyncio.wait_for(
+                    policy.evaluate(http, settings.opa_url, config, user=user, agent_client=agent["azp"],
+                                    task=task, tool=tool, arguments=args),
+                    settings.stage_timeout_s)
+            except Exception as e:  # FR-100/101: fail closed, error class
+                d = policy.Decision(False, f"policy evaluation failed: {type(e).__name__}",
+                                    "failclosed.policy", verdict_class="error")
+            timings["policy_ms"] = (time.perf_counter() - ts) * 1000
+            if not d.allow:
+                prefix = "Gateway error (fail-closed)" if d.verdict_class == "error" else "Denied by security gateway"
+                body = rpc_tool_error(rpc_id, f"{prefix}: {d.reason}")
+                store.log_decision({**decision, "verdict": "deny", "verdict_class": d.verdict_class,
+                                    "reason": d.reason, "rule": d.rule, "timings": timings})
+                return Response(body, media_type="application/json")
+            decision.update(reason=d.reason, rule=d.rule)
+
             digest = hashlib.sha256(json.dumps({"tool": tool, "args": args}, sort_keys=True).encode()).hexdigest()
             state, row = store.reserve_operation(task_id, op_id, digest)
             if state == "existing":
@@ -297,30 +317,12 @@ def create_app() -> FastAPI:
                 if row["state"] == "completed":
                     store.log_decision({**decision, "verdict": "replay", "verdict_class": "decision",
                                         "reason": "duplicate logical operation; cached response returned",
-                                        "rule": "idem.replayed"})
+                                        "rule": "idem.replayed", "timings": timings})
                     body = json.loads(row["response_body"])
                     body["id"] = rpc_id
                     return Response(json.dumps(body).encode(), status_code=row["response_status"],
                                     media_type=row["response_type"])
                 return JSONResponse({"error": "operation in progress"}, status_code=409)
-
-            ts = time.perf_counter()
-            try:
-                d = await asyncio.wait_for(asyncio.to_thread(
-                    policy.evaluate, config, user=user, agent_client=agent["azp"], task=task,
-                    tool=tool, arguments=args), settings.stage_timeout_s)
-            except Exception as e:  # FR-100/101: fail closed, error class
-                d = policy.Decision(False, f"policy evaluation failed: {type(e).__name__}",
-                                    "failclosed.policy", verdict_class="error")
-            timings["policy_ms"] = (time.perf_counter() - ts) * 1000
-            if not d.allow:
-                prefix = "Gateway error (fail-closed)" if d.verdict_class == "error" else "Denied by security gateway"
-                body = rpc_tool_error(rpc_id, f"{prefix}: {d.reason}")
-                store.complete_operation(task_id, op_id, 200, body, "application/json")
-                store.log_decision({**decision, "verdict": "deny", "verdict_class": d.verdict_class,
-                                    "reason": d.reason, "rule": d.rule, "timings": timings})
-                return Response(body, media_type="application/json")
-            decision.update(reason=d.reason, rule=d.rule)
 
         # ---- S7: mint + forward ----
         ts = time.perf_counter()

@@ -50,6 +50,15 @@ check "control: gateway CAN reach Keycloak (probe works)" sh -c "$DC exec -T gat
 check "tickets cannot reach Keycloak (backend is internal)" sh -c "! $DC exec -T tickets python -c \"import socket;socket.create_connection(('keycloak',8180),3)\""
 check "tickets has no internet egress" sh -c "! $DC exec -T tickets python -c \"import socket;socket.create_connection(('1.1.1.1',443),3)\""
 
+echo "== OPA is reachable only from policy gateways"
+check "gateway B reaches OPA" $DC exec -T gateway-b python -c "import httpx; httpx.get('http://opa:8181/health').raise_for_status()"
+check "gateway C reaches OPA" $DC exec -T gateway-c python -c "import httpx; httpx.get('http://opa:8181/health').raise_for_status()"
+OPA_IP=$($DC exec -T gateway-b python -c "import socket;print(socket.gethostbyname('opa'))")
+no_opa="import socket,sys; s=socket.socket(); s.settimeout(3); sys.exit(0 if s.connect_ex(('$OPA_IP',8181)) else 1)"
+check "runner cannot reach OPA by IP" py_runner "$no_opa"
+check "ticket server cannot reach OPA by IP" tk python -c "$no_opa"
+check "configuration A cannot reach OPA by IP" gw python -c "$no_opa"
+
 echo "== lab control endpoints require their own token"
 check "gateway /lab/reset rejects no token" py_runner "import httpx,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset').status_code!=401)"
 check "gateway /lab/reset rejects the tickets token" py_runner "import httpx,os,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_TICKETS']}).status_code!=401)"

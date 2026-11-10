@@ -15,7 +15,7 @@ issue (Ready) ──► branch ──► commits ──► pull request ──�
 | 1. Pick | Take the top **Ready** issue in the shared queue whose dependencies are done. Move it to **In progress**. Assignees are optional. Keep work in progress small: finish before starting the next. |
 | 2. Branch | From an up-to-date `main`: `git switch -c m1-02-separate-gateway-storage` (issue key + short name). |
 | 3. Commit | Small commits. Mention the issue: `M1-02: give gateway its own volume (#5)`. |
-| 4. Check | `AISEC_REQUIRE_LAB=1 .venv/bin/python -m pytest -rs` passes locally (Keycloak running). Say so in the PR, including any skips. |
+| 4. Check | `AISEC_REQUIRE_LAB=1 .venv/bin/python -m pytest -rs` passes locally (Keycloak and OPA running). Say so in the PR, including any skips. |
 | 5. Pull request | Title starts with the issue key. Body says `Closes #N`. Fill in the template checklist. Move the issue to **Review**. |
 | 6. Joint review | The team reads the diff together, runs it if behaviour changed, and records the outcome in the PR (a comment such as "Reviewed together: tests and smoke cases pass"). Either of you may then merge. |
 | 7. Merge | Squash-merge. The issue closes automatically; the board moves it to **Done**. |

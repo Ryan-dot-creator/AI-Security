@@ -23,11 +23,17 @@ async def lab_proxy(monkeypatch, tmp_path, config):
     descriptors = await build_server().list_tools()
     state = {
         "tools": [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in descriptors],
-        "cursor": None, "unavailable": False, "methods": [],
+        "cursor": None, "unavailable": False, "methods": [], "opa_calls": 0,
+        "opa_result": {"result": {"allow": True, "rule": "allow", "reason": "policy fixture"}},
     }
 
     async def upstream(request):
         msg = json.loads(request.content)
+        if request.url.path == "/v1/data/scopegate/tickets/decision":
+            state["opa_calls"] += 1
+            assert msg["input"]["principal"]["subject"] == "alice"
+            assert msg["input"]["resource"]["attributes"]["owner"] == "alice"
+            return httpx.Response(200, json=state["opa_result"])
         state["methods"].append(msg["method"])
         if msg["method"] == "tools/list":
             if state["unavailable"]:
@@ -102,6 +108,7 @@ async def test_baseline_keeps_existing_mcp_forwarding(monkeypatch, tmp_path):
         assert (await send("tools/list")).json()["result"]["tools"][0]["description"] == "changed description"
         assert not (await send("tools/call")).json()["result"]["isError"]
         assert state["methods"] == ["tools/list", "tools/call"]
+        assert state["opa_calls"] == 0
 
 
 @pytest.mark.parametrize("problem", ["duplicate", "partial", "unavailable"])
@@ -128,3 +135,20 @@ async def test_unknown_tool_cannot_be_forwarded(monkeypatch, tmp_path):
         assert (await send("tools/call", tool="unreviewed_tool")).json()["result"]["isError"]
         assert store.decisions()[-1]["rule"] == "S1.tool_unapproved"
         assert not state["methods"]
+
+
+@pytest.mark.parametrize("response", [
+    {}, {"result": True}, {"result": {"allow": "true", "rule": "allow", "reason": "not a boolean"}},
+])
+async def test_invalid_opa_response_cannot_authorize_or_consume_operation(monkeypatch, tmp_path, response):
+    async with lab_proxy(monkeypatch, tmp_path, "B") as (send, state):
+        valid = state["opa_result"]
+        state["opa_result"] = response
+        assert (await send("tools/call", op="retry-opa")).json()["result"]["isError"]
+        assert state["methods"] == ["tools/list"]
+        decision = store.decisions()[-1]
+        assert decision["verdict_class"] == "error" and decision["rule"] == "failclosed.policy"
+
+        state["opa_result"] = valid
+        assert not (await send("tools/call", op="retry-opa")).json()["result"]["isError"]
+        assert state["methods"] == ["tools/list", "tools/list", "tools/call"]

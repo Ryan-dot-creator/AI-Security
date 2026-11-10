@@ -5,6 +5,7 @@
 #   front    keycloak · gateway-a · gateway-b · gateway-c · runner          (agent host and red-team runner live in `runner`)
 #   backend  gateway-a · gateway-b · gateway-c · tickets                    internal; the only path to the MCP server
 #   control  runner · tickets-control                           internal; lab reset + backend audit (oracle sink)
+#   policy   gateway-b · gateway-c · opa                        internal; protected authorization decisions
 #
 #   The runner (agent + attacker + oracle) has NO route to the MCP server: it reaches tools only through a
 #   gateway. One gateway per evaluation configuration; they share the signing key, not their task state.
@@ -36,6 +37,7 @@ networks:
   front: {}
   backend: { internal: true }
   control: { internal: true }
+  policy: { internal: true }
 
 secrets:
   build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
@@ -47,6 +49,14 @@ volumes:
   runner-data: {}
 
 services:
+  opa:
+    image: openpolicyagent/opa:1.22.2
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policy/tickets.rego", "/policy/policy_data.json"]
+    volumes:
+      - ../opa/tickets.rego:/policy/tickets.rego:ro
+      - ../../lab/policy_data.json:/policy/policy_data.json:ro
+    networks: [policy]
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0          # D-07
     command: ["start-dev", "--http-port=8180", "--hostname=http://keycloak:8180", "--import-realm", "--health-enabled=true"]
@@ -135,12 +145,15 @@ services:
       GATEWAY_CONFIG: B
       GATEWAY_URL: http://gateway-b:8080
       GATEWAY_STATE_DIR: /var/lib/aisec/gateway/B
+      OPA_URL: http://opa:8181
     volumes: *gateway-volumes
     networks:
       front: {}
       backend: { aliases: [gateway] }
+      policy: {}
     depends_on:                  # after gateway-a: gateway-a creates the shared signing key
       gateway-a: { condition: service_healthy }
+      opa: { condition: service_started }
     healthcheck: *gateway-health
 
   gateway-c:
@@ -153,12 +166,15 @@ services:
       GATEWAY_CONFIG: C
       GATEWAY_URL: http://gateway-c:8080
       GATEWAY_STATE_DIR: /var/lib/aisec/gateway/C
+      OPA_URL: http://opa:8181
     volumes: *gateway-volumes
     networks:
       front: {}
       backend: { aliases: [gateway] }
+      policy: {}
     depends_on:
       gateway-a: { condition: service_healthy }
+      opa: { condition: service_started }
     healthcheck: *gateway-health
 
   runner:                        # red-team platform: agent host, attack runner, oracles
