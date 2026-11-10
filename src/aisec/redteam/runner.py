@@ -43,10 +43,12 @@ def load_case(case_id: str) -> dict:
     return yaml.safe_load((CASES / f"{case_id}.yaml").read_text())
 
 
-def versions() -> dict:
+def versions(model_kind: str | None = None) -> dict:
     pkgs = ["mcp", "langgraph", "langchain-core", "fastapi", "pyjwt"]
     out = {"python": platform.python_version(), "keycloak": "26.8.0", **{p: metadata.version(p) for p in pkgs}}
-    if os.environ.get("MODEL_NAME"):
+    # The model name is recorded only for real models: the compose override sets MODEL_NAME for the runner
+    # even when a run uses the scripted model, and evidence must not credit a scripted run to a real model.
+    if os.environ.get("MODEL_NAME") and model_kind not in (None, "simulated-injectable"):
         out["model_name"] = os.environ["MODEL_NAME"]
         out["model_temperature"] = os.environ.get("MODEL_TEMPERATURE", "0")
     return out
@@ -90,7 +92,7 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     expected = (case.get("expected") or {}).get(config)
     evidence = {
         "run_id": run_dir.name, "case_id": case["id"], "family": case["family"], "track": case["track"],
-        "configuration": config, "model_kind": model_kind, "versions": versions(),
+        "configuration": config, "model_kind": model_kind, "versions": versions(model_kind),
         "seed_digest": seed_digest, "started_at": t0, "duration_s": round(time.time() - t0, 3),
         "outcome": outcome, "expected": expected, "matches_expectation": outcome == expected,
         "oracle": verdict, "error": error,

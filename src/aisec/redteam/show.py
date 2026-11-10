@@ -26,7 +26,8 @@ def main() -> int:
     files = sorted(run.glob("*--*.json"))
     cases = sorted({f.name.split("--")[0] for f in files})
     first = json.loads(files[0].read_text())
-    model = first.get("versions", {}).get("model_name") or first.get("model_kind")
+    from aisec.dashboard.data import model_label
+    model = model_label(first.get("model_kind"), (first.get("versions") or {}).get("model_name"))
     print(f"{DIM}run {run.name}  ·  model: {model}{END}")
     for case in cases:
         spec = load_case(case)

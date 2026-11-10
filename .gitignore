@@ -10,3 +10,5 @@ infra/compose/lab.env
 preregistered-v*/
 *.tar.gz
 !evaluation/sealed/*.enc
+.lab-status/
+.lab-requests/

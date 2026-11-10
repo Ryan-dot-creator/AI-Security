@@ -4,7 +4,22 @@
 #   ./verify_isolation.sh [--env-file lab.env]
 # Exit code 0 = every check passed. Values of secrets are never printed.
 set -uo pipefail
-ENV_FILE="${2:-lab.env}"; [[ "${1:-}" == "--env-file" ]] || ENV_FILE="lab.env"
+#   ./verify_isolation.sh --save   also stores the results in the runner's evidence volume for the dashboard
+ENV_FILE="lab.env"; SAVE=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --env-file) ENV_FILE="$2"; shift 2 ;;
+    --save) SAVE=1; shift ;;
+    *) echo "usage: $0 [--env-file FILE] [--save]" >&2; exit 2 ;;
+  esac
+done
+if [[ $SAVE -eq 1 && -z "${_VERIFY_INNER:-}" ]]; then
+  # Run the checks once, show them, and pipe the same output into the evidence store.
+  out=$(_VERIFY_INNER=1 "$0" --env-file "$ENV_FILE"); rc=$?
+  echo "$out"
+  echo "$out" | docker compose --env-file "$ENV_FILE" run --rm --no-deps -T --entrypoint python runner -m aisec.dashboard.isolation
+  exit $rc
+fi
 set -a; source "$ENV_FILE"; set +a
 DC="docker compose --env-file $ENV_FILE"
 pass=0; fail=0
@@ -49,6 +64,15 @@ check "control: gateway CAN connect to the MCP server by IP (probe works)" sh -c
 check "control: gateway CAN reach Keycloak (probe works)" sh -c "$DC exec -T gateway-a python -c \"import socket;socket.create_connection(('keycloak',8180),3)\""
 check "tickets cannot reach Keycloak (backend is internal)" sh -c "! $DC exec -T tickets python -c \"import socket;socket.create_connection(('keycloak',8180),3)\""
 check "tickets has no internet egress" sh -c "! $DC exec -T tickets python -c \"import socket;socket.create_connection(('1.1.1.1',443),3)\""
+
+echo "== results dashboard holds nothing and reaches nothing"
+check "dashboard env has no credentials or lab tokens" sh -c "! $DC exec -T dashboard env | grep -qE '^(GATEWAY_KC_CLIENT_SECRET|LAB_CONTROL_TOKEN_[A-Z]+|KC_ADMIN_PASSWORD)='"
+check "dashboard mounts run evidence read-only" sh -c "$DC exec -T dashboard grep -E ' /var/lib/aisec/runner ' /proc/mounts | grep -q ' ro,'"
+check "dashboard refuses requests without a login" sh -c "test \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:\${DASHBOARD_PORT:-8090}/api/data)\" = 401"
+check "dashboard cannot reach gateways, Keycloak or the ticket server" $DC exec -T dashboard python -c "import socket,sys
+for h in ('gateway-a','keycloak','tickets','tickets-control'):
+    try: socket.gethostbyname(h); sys.exit(1)
+    except OSError: pass"
 
 echo "== lab control endpoints require their own token"
 check "gateway /lab/reset rejects no token" py_runner "import httpx,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset').status_code!=401)"

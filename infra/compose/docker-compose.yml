@@ -5,6 +5,7 @@
 #   front    keycloak · gateway-a · gateway-b · gateway-c · runner          (agent host and red-team runner live in `runner`)
 #   backend  gateway-a · gateway-b · gateway-c · tickets                    internal; the only path to the MCP server
 #   control  runner · tickets-control                           internal; lab reset + backend audit (oracle sink)
+#   ui       dashboard                                          its own network; reaches no lab service
 #
 #   The runner (agent + attacker + oracle) has NO route to the MCP server: it reaches tools only through a
 #   gateway. One gateway per evaluation configuration; they share the signing key, not their task state.
@@ -18,7 +19,9 @@
 #
 #   docker compose up -d --build --wait                      # build and start, wait for health checks
 #   docker compose run --rm runner --case p0-at03-cross-user-ticket --case p0-benign-own-ticket --configs A B
-#   ./verify_isolation.sh                                    # isolation and network-position checks
+#   ./verify_isolation.sh --save                             # isolation checks, saved for the dashboard
+#   sudo ./lab_agent.py --install                            # live status + campaign runner for the dashboard
+#   dashboard: http://127.0.0.1:8090 (user "lab", DASHBOARD_PASSWORD); see DASHBOARD_BIND below
 
 name: aisec-lab
 
@@ -36,6 +39,7 @@ networks:
   front: {}
   backend: { internal: true }
   control: { internal: true }
+  ui: {}
 
 secrets:
   build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
@@ -188,3 +192,27 @@ services:
       gateway-b: { condition: service_healthy }
       gateway-c: { condition: service_healthy }
       tickets-control: { condition: service_healthy }
+
+  dashboard:                     # dashboard (M7): evidence read-only, live status from the host's lab agent
+    <<: *image                   # (read-only), job requests to the lab agent. No lab credentials, no Docker.
+    command: ["python", "-m", "aisec.dashboard.app"]
+    user: "10003:10003"
+    environment:
+      VAR_DIR: /var/lib/aisec/runner
+      STATUS_DIR: /var/lib/aisec/status
+      REQUEST_DIR: /var/lib/aisec/requests
+      BIND_HOST: 0.0.0.0
+      DASHBOARD_PORT: "8090"
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?set DASHBOARD_PASSWORD in lab.env (login user "lab")}
+    volumes:
+      - runner-data:/var/lib/aisec/runner:ro
+      - ./.lab-status:/var/lib/aisec/status:ro        # written by lab_agent.py on the host
+      - ./.lab-requests:/var/lib/aisec/requests       # job requests, validated and run by lab_agent.py
+    networks: [ui]
+    ports:
+      # Default: loopback only. DASHBOARD_BIND=0.0.0.0 publishes it on the instance; then allow the port
+      # in the security group for your own IP (/32) only. Login is always required.
+      - "${DASHBOARD_BIND:-127.0.0.1}:${DASHBOARD_PORT:-8090}:8090"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx,sys; sys.exit(httpx.get('http://127.0.0.1:8090/healthz').status_code!=200)"]
