@@ -25,6 +25,8 @@ async def lab_proxy(monkeypatch, tmp_path, config):
         "tools": [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in descriptors],
         "cursor": None, "unavailable": False, "methods": [], "opa_calls": 0,
         "opa_result": {"result": {"allow": True, "rule": "allow", "reason": "policy fixture"}},
+        "live_user": {"azp": gateway.settings.app_client_id, "sub": "alice", "sid": "session",
+                      "realm_access": {"roles": ["employee"]}, "groups": ["sales"]},
     }
 
     async def upstream(request):
@@ -55,11 +57,12 @@ async def lab_proxy(monkeypatch, tmp_path, config):
             return {"azp": gateway.settings.app_client_id, "sub": "alice", "sid": "session",
                     "realm_access": {"roles": ["employee"]}, "groups": ["sales"]}
 
-        def introspect_active(self, token):
-            return token == "user"
+        def introspect(self, token):
+            assert token == "user"
+            return state["live_user"]
 
     opts = replace(gateway.settings, gateway_config=config, gateway_state_dir=tmp_path,
-                   gateway_kc_client_secret="test-only", introspect_user_session=True)
+                   gateway_kc_client_secret="test-only")
     monkeypatch.setattr(gateway, "settings", opts)
     monkeypatch.setattr(store, "settings", opts)
     monkeypatch.setattr(gateway, "TokenService", lambda: TokenService(tmp_path / "key.pem"))
@@ -152,3 +155,13 @@ async def test_invalid_opa_response_cannot_authorize_or_consume_operation(monkey
         state["opa_result"] = valid
         assert not (await send("tools/call", op="retry-opa")).json()["result"]["isError"]
         assert state["methods"] == ["tools/list", "tools/list", "tools/call"]
+
+
+@pytest.mark.parametrize("bad_claims", [{"sid": "another-session"}, {"groups": "sales"}])
+async def test_invalid_live_identity_denies_before_backend(monkeypatch, tmp_path, bad_claims):
+    async with lab_proxy(monkeypatch, tmp_path, "B") as (send, state):
+        state["live_user"].update(bad_claims)
+        denied = await send("tools/call")
+        assert denied.status_code == 503
+        assert not state["methods"] and state["opa_calls"] == 0
+        assert store.decisions()[-1]["verdict_class"] == "error"

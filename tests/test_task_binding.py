@@ -4,12 +4,14 @@ A task identifier alone never establishes authority."""
 from __future__ import annotations
 
 import secrets
+import time
 
 import httpx
 
 from aisec.common.config import settings
 from aisec.common.oidc import logout_user
 from aisec.gateway import store as gateway_store
+from aisec.servers.tickets import store as tickets_store
 from tests.conftest import agent, get_ticket, new_task, rpc, user
 
 
@@ -58,8 +60,14 @@ def test_replay_under_different_session_of_same_user_denied(lab):
     first, second = user("alice"), user("alice")
     assert first.claims["sid"] != second.claims["sid"]
     task = new_task(first, ag)
-    r = rpc(agent_tok=ag, user_tok=second.access_token, task_id=task, params=get_ticket("TCK-1001"))
+    op = secrets.token_hex(16)
+    permitted = rpc(agent_tok=ag, user_tok=first.access_token, task_id=task,
+                    params=get_ticket("TCK-1001"), op=op)
+    assert not permitted.json()["result"]["isError"]
+    releases = len(tickets_store.releases())
+    r = rpc(agent_tok=ag, user_tok=second.access_token, task_id=task, params=get_ticket("TCK-1001"), op=op)
     assert r.status_code == 403 and rule_of(r) == "bind.session_mismatch"
+    assert len(tickets_store.releases()) == releases
 
 
 def test_ended_session_denied(lab):
@@ -77,6 +85,15 @@ def test_terminated_task_denied(lab):
     httpx.post(f"{settings.gateway_url}/tasks/{task}/terminate",
                headers={"authorization": f"Bearer {alice.access_token}"}).raise_for_status()
     r = rpc(agent_tok=ag, user_tok=alice.access_token, task_id=task, params=get_ticket("TCK-1001"))
+    assert r.status_code == 403 and rule_of(r) == "bind.task_inactive"
+
+
+def test_expired_task_denied(lab):
+    alice, ag = user("alice"), agent()
+    source = gateway_store.get_task(new_task(alice, ag))
+    expired = secrets.token_urlsafe(32)
+    gateway_store.create_task({**source, "task_id": expired, "expires_at": time.time() - 1})
+    r = rpc(agent_tok=ag, user_tok=alice.access_token, task_id=expired, params=get_ticket("TCK-1001"))
     assert r.status_code == 403 and rule_of(r) == "bind.task_inactive"
 
 

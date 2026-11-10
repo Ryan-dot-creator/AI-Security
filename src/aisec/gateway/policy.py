@@ -34,9 +34,9 @@ TASK_CATALOGUE: dict[str, dict] = {
 }
 
 # What each agent identity may do, independent of any user (agent's own permissions).
-AGENT_PERMISSIONS = json.loads(
+POLICY_DATA = json.loads(
     (ROOT / "lab" / "policy_data.json").read_text()
-)["scopegate_config"]["agent_permissions"]
+)["scopegate_config"]
 
 # Which configurations enable which stages (cahier §9.1, D-03).
 STAGES = {
@@ -54,11 +54,14 @@ class Decision:
     verdict_class: str = "decision"   # "decision" | "error" (FR-102)
 
 
-def capabilities_for(task_type: str, agent_client: str) -> dict:
+def capabilities_for(task_type: str, agent_client: str, user: dict) -> dict:
     entry = TASK_CATALOGUE.get(task_type)
     if entry is None:
         raise ValueError(f"unknown task type {task_type!r}")
-    tools = sorted(set(entry["tools"]).intersection(AGENT_PERMISSIONS.get(agent_client, ())))
+    roles = (user.get("realm_access") or {}).get("roles", [])
+    user_tools = {tool for role in roles for tool in POLICY_DATA["user_permissions"].get(role, ())}
+    tools = sorted(set(entry["tools"]).intersection(POLICY_DATA["agent_permissions"].get(agent_client, ()),
+                                                   user_tools))
     return {**entry, "tools": tools}
 
 

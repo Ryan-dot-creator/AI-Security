@@ -103,6 +103,10 @@ def agent_token(client_id: str, client_secret: str) -> str:
     return r.json()["access_token"]
 
 
+class InvalidIntrospection(RuntimeError):
+    """Keycloak did not return usable live claims."""
+
+
 class KeycloakTokenValidator:
     """Validates upstream Keycloak access tokens presented to the gateway."""
 
@@ -118,15 +122,21 @@ class KeycloakTokenValidator:
             leeway=5,
         )
 
-    def introspect_active(self, token: str) -> bool:
-        """RFC 7662 introspection; detects ended sessions that a signature check cannot."""
+    def introspect(self, token: str) -> dict | None:
+        """Read live Keycloak claims; return None only for a valid inactive response."""
         # client_secret_post: the gateway's client id is its resource URI, which contains ':'
         # and would break naive HTTP Basic encoding (RFC 6749 §2.3.1).
         r = httpx.post(f"{settings.kc_realm_url}/protocol/openid-connect/token/introspect",
                        data={"token": token, "client_id": settings.gateway_kc_client_id,
                              "client_secret": settings.gateway_kc_client_secret}, timeout=5)
         r.raise_for_status()
-        return bool(r.json().get("active"))
+        try:
+            claims = r.json()
+        except ValueError as exc:
+            raise InvalidIntrospection("invalid token introspection response") from exc
+        if not isinstance(claims, dict) or type(claims.get("active")) is not bool:
+            raise InvalidIntrospection("invalid token introspection response")
+        return claims if claims["active"] else None
 
 
 def now() -> int:

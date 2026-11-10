@@ -29,6 +29,18 @@ def test_ticket_server_does_not_inherit_gateway_secret(monkeypatch):
     assert procs.gateway("B").child_env()["GATEWAY_KC_CLIENT_SECRET"]
 
 
+def test_local_services_do_not_inherit_identity_or_database_administrator_credentials(monkeypatch):
+    forbidden = ("KC_BOOTSTRAP_ADMIN_USERNAME", "KC_BOOTSTRAP_ADMIN_PASSWORD", "KC_ADMIN_PASSWORD",
+                 "POSTGRES_PASSWORD", "POSTGRES_ADMIN_PASSWORD")
+    for key in (*forbidden, "GATEWAY_DB_DSN", "GATEWAY_DB_PASSWORD"):
+        monkeypatch.setenv(key, "test-parent-only")
+    for service in (procs.tickets(), procs.gateway("B")):
+        assert not set(forbidden).intersection(service.child_env())
+    assert "GATEWAY_DB_DSN" not in procs.tickets().child_env()
+    assert "GATEWAY_DB_PASSWORD" not in procs.tickets().child_env()
+    assert procs.gateway("B").child_env()["GATEWAY_DB_DSN"] == settings.gateway_db_dsn
+
+
 def test_gateway_refuses_to_start_without_its_secret():
     env = {k: v for k, v in os.environ.items() if k != "GATEWAY_KC_CLIENT_SECRET"}
     env["PYTHONPATH"] = str(ROOT / "src")

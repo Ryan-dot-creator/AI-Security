@@ -38,7 +38,6 @@ class Settings:
         _env("APPROVED_MCP_TOOLS_FILE", str(ROOT / "lab" / "approved_mcp_tools.json"))))
     downstream_token_ttl: int = int(_env("DOWNSTREAM_TOKEN_TTL", "60"))  # FR-95: <= 60 s
     task_ttl: int = int(_env("TASK_TTL", "900"))
-    introspect_user_session: bool = _env("INTROSPECT_USER_SESSION", "1") == "1"
     stage_timeout_s: float = float(_env("STAGE_TIMEOUT_S", "5"))
     opa_url: str = _env("OPA_URL", "http://127.0.0.1:8181")
     gateway_db_dsn: str = field(default_factory=lambda: _env("GATEWAY_DB_DSN", ""))
