@@ -28,8 +28,7 @@ The Compose backend uses a separate internal network, a distinct UID, a
 read-only root filesystem, dropped capabilities, `no-new-privileges`, a PID
 limit and bounded temporary storage. Its effect volume is writable and is
 shared only with its authenticated harness control service. It has no gateway
-key, database credentials or control tokens. Network enforcement still needs
-to pass the expanded verifier on EC2 for this revision.
+key, database credentials or control tokens. The expanded isolated verifier passed the network and container checks on EC2.
 
 ## Authorization and task scope
 
@@ -74,8 +73,11 @@ the prepared FastEmbed model. Document and operation direct probes passed
 in A/B/C. The operation probes verified permitted mail/execution, duplicate
 suppression, department/path limits, exact effect evidence and out-of-task
 mail captured in A/B but blocked in C. Nine existing LangGraph deprecation
-warnings remain. The expanded Compose verifier contains 64 boundary checks;
-its runtime result for this revision is pending.
+warnings remain. The expanded Compose verifier passed on EC2 at commit
+`aa4a9d39cbc5384631b2cc1ab5e75e5f239c11eb`: ticket smoke, document and operation
+probes in A/B/C, and all **64 container boundary checks**, exit 0. See
+[EC2 evidence](evidence/20261111-compose-operations/summary.json). The existing
+dashboard stack was not upgraded.
 
 See [native evidence](evidence/20261111-operations-native/summary.json).
 Direct probes use no model decisions and must not be reported as a real-model
