@@ -15,6 +15,10 @@ python -m pip install -e ".[test]"
 bash infra/scripts/check-defensive.sh
 ```
 
-The Compose cleanup tests simulate Docker. For a live A–D check with Docker,
-run `bash infra/scripts/verify-compose-isolated.sh --benign-abcd` from a clean
-checkout and record the exact commit. Neither check measures model behavior.
+The cleanup tests simulate Docker. After those tests pass, a second job
+starts a disposable Compose project and checks a legitimate mail action in
+A–D. The job reads the synthetic mail journal to verify one effect per
+configuration and confirms that D has no effect before approval and execution.
+To run the same live check, use
+`bash infra/scripts/verify-compose-isolated.sh --benign-abcd` from a clean
+checkout and record the exact commit. Neither job measures model behavior.
