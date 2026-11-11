@@ -8,7 +8,10 @@ import yaml
 from aisec.common.config import ROOT
 
 
-validate = runpy.run_path(str(ROOT / "infra/scripts/verify-compose-topology.py"))["validate"]
+verifier = runpy.run_path(str(ROOT / "infra/scripts/verify-compose-topology.py"))
+validate = verifier["validate"]
+validate_mounts = verifier["validate_mounts"]
+PROJECT = "scopegate-compose-check-fixture"
 
 
 @pytest.fixture
@@ -23,7 +26,16 @@ def topology():
     for name, cfg in spec["services"].items():
         attached = {key: {"NetworkID": networks[key]["id"]} for key in cfg["networks"]}
         containers[name] = {"id": f"container-{name}", "service": name, "networks": attached,
-                            "bindings": {}, "ports": {"8080/tcp": None}, "publish_all": False}
+                            "bindings": {}, "ports": {"8080/tcp": None}, "publish_all": False,
+                            "mounts": []}
+        for volume in cfg.get("volumes", []):
+            source, destination, *mode = volume.split(":")
+            if source in spec["volumes"]:
+                volume_name = f"{PROJECT}_{source}"
+                containers[name]["mounts"].append({
+                    "Type": "volume", "Name": volume_name, "Destination": destination,
+                    "Source": f"/var/lib/docker/volumes/{volume_name}/_data", "RW": mode != ["ro"],
+                })
         for key in attached:
             networks[key]["members"][containers[name]["id"]] = {}
     return containers, networks
@@ -36,6 +48,29 @@ def problems(topology):
 
 def test_accepts_declared_topology_with_unpublished_ports(topology):
     assert problems(topology) == []
+    containers, _ = topology
+    assert validate_mounts(list(containers.values()), PROJECT) == []
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ("missing-gateway-mount", "gateway-c: expected its writable gateway-state mount only at /var/lib/aisec/gateway"),
+    ("writable-backend-mount", "gateway-b: expected read-only tickets-state mount"),
+    ("state-volume-on-tool", "tickets: unexpected gateway-state mount"),
+    ("state-bind-on-runner", "runner: unexpected gateway-state mount"),
+])
+def test_rejects_mount_drift(topology, change, message):
+    containers, _ = topology
+    if change == "missing-gateway-mount":
+        containers["gateway-c"]["mounts"].pop(0)
+    elif change == "writable-backend-mount":
+        containers["gateway-b"]["mounts"][1]["RW"] = True
+    elif change == "state-volume-on-tool":
+        containers["tickets"]["mounts"].append({**containers["gateway-a"]["mounts"][0],
+                                                "Destination": "/data"})
+    elif change == "state-bind-on-runner":
+        containers["runner"]["mounts"].append({"Type": "bind", "Source": "/var/lib/docker/volumes",
+                                                "Destination": "/data", "RW": False})
+    assert message in validate_mounts(list(containers.values()), PROJECT)
 
 
 @pytest.mark.parametrize(("change", "message"), [

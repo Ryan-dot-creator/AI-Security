@@ -18,7 +18,9 @@ bash infra/scripts/check-defensive.sh
 The cleanup tests simulate Docker. After those tests pass, a second job
 starts a disposable Compose project and inspects its live network memberships,
 internal network settings, and published ports. This verifies the Docker
-topology, without probing network services or inspecting container secrets.
+topology, without probing network services. The job also checks gateway-state
+volume membership, read-only backend data mounts, and the signing key's file
+type, owner and mode. It does not read the contents of the key.
 The same job checks a legitimate mail action in A–D. It reads the synthetic mail
 journal to verify one effect per configuration and confirms that D has no
 effect before approval and execution.

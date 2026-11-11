@@ -1,12 +1,21 @@
-"""Inspect the live, disposable ScopeGate project without sending network traffic."""
+"""Inspect network and storage boundaries in the live, disposable ScopeGate project."""
 
 import json
+from pathlib import PurePosixPath
 import re
 import subprocess
 import sys
 
 
 GATEWAY_NETWORKS = {"front", "backend", "state", "documents-backend", "operations-backend"}
+GATEWAYS = {f"gateway-{mode}" for mode in "abcd"}
+STATE_PATH = "/var/lib/aisec/gateway"
+KEY_METADATA = (
+    "import os, stat, sys; "
+    "key = os.lstat(sys.argv[1]); "
+    "sys.exit(not (stat.S_ISREG(key.st_mode) and key.st_uid == os.geteuid() == 10001 "
+    "and stat.S_IMODE(key.st_mode) == 0o600))"
+)
 EXPECTED = {
     "gateway-a": GATEWAY_NETWORKS,
     **{f"gateway-{mode}": GATEWAY_NETWORKS | {"policy"} for mode in "bcd"},
@@ -24,14 +33,15 @@ EXPECTED = {
 }
 NETWORKS = set().union(*EXPECTED.values())
 
-# Request only topology fields. Full container inspection includes environment variables.
+# Request only boundary metadata. Full container inspection includes environment variables.
 CONTAINER_FORMAT = (
     '{"id":{{json .Id}},'
     '"service":{{json (index .Config.Labels "com.docker.compose.service")}},'
     '"networks":{{json .NetworkSettings.Networks}},'
     '"bindings":{{json .HostConfig.PortBindings}},'
     '"ports":{{json .NetworkSettings.Ports}},'
-    '"publish_all":{{json .HostConfig.PublishAllPorts}}}'
+    '"publish_all":{{json .HostConfig.PublishAllPorts}},'
+    '"mounts":{{json .Mounts}}}'
 )
 NETWORK_FORMAT = (
     '{"id":{{json .Id}},'
@@ -76,6 +86,40 @@ def docker(*args):
     ).stdout.splitlines()
 
 
+def validate_mounts(containers, project):
+    problems = []
+    gateway_volume = f"{project}_gateway-state"
+    sources = {PurePosixPath(mount["Source"]) for row in containers for mount in row["mounts"]
+               if mount.get("Name") == gateway_volume}
+
+    def touches_state(mount):
+        source = PurePosixPath(mount["Source"])
+        return mount.get("Name") == gateway_volume or any(
+            source.is_relative_to(protected) or protected.is_relative_to(source)
+            for protected in sources
+        )
+
+    def correct(mount, name, path, writable):
+        return (mount["Type"] == "volume" and mount.get("Name") == f"{project}_{name}"
+                and mount["Destination"] == path and mount["RW"] is writable)
+
+    for row in containers:
+        service = row["service"]
+        protected = [m for m in row["mounts"] if touches_state(m)]
+        if service not in GATEWAYS:
+            if protected:
+                problems.append(f"{service}: unexpected gateway-state mount")
+            continue
+        if len(protected) != 1 or not correct(protected[0], "gateway-state", STATE_PATH, True):
+            problems.append(f"{service}: expected its writable gateway-state mount only at {STATE_PATH}")
+        for name in ("tickets", "documents"):
+            path = f"/var/lib/aisec/{name}"
+            mounts = [m for m in row["mounts"] if m["Destination"] == path]
+            if len(mounts) != 1 or not correct(mounts[0], f"{name}-state", path, False):
+                problems.append(f"{service}: expected read-only {name}-state mount")
+    return problems
+
+
 def main(project):
     if not re.fullmatch(r"scopegate-compose-check-[a-z0-9]+", project):
         print("FAIL: expected a disposable ScopeGate Compose project", file=sys.stderr)
@@ -87,8 +131,9 @@ def main(project):
         containers = [json.loads(row) for row in docker("container", "inspect", "--format", CONTAINER_FORMAT, *ids)] if ids else []
         networks = [json.loads(row) for row in docker("network", "inspect", "--format", NETWORK_FORMAT, *net_ids)] if net_ids else []
         problems = validate(containers, networks)
+        problems.extend(validate_mounts(containers, project))
     except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
-        print("FAIL: could not read Docker topology for the disposable project", file=sys.stderr)
+        print("FAIL: could not read Docker boundary metadata for the disposable project", file=sys.stderr)
         return 1
     for problem in problems:
         print(f"FAIL: {problem}", file=sys.stderr)
@@ -96,6 +141,18 @@ def main(project):
         return 1
     print(f"PASS: live topology verified for {len(containers)} containers and {len(networks)} networks.")
     print("PASS: no published host ports; runner uses only front and control.")
+    for row in containers:
+        if row["service"] not in GATEWAYS:
+            continue
+        try:
+            docker("container", "exec", row["id"], "python", "-c", KEY_METADATA,
+                   f"{STATE_PATH}/signing_key.pem")
+        except (subprocess.SubprocessError, OSError):
+            print(f"FAIL: {row['service']}: signing key owner, mode, or file type is incorrect or unavailable",
+                  file=sys.stderr)
+            return 1
+    print("PASS: only gateways mount gateway-state; gateway ticket and document mounts are read-only.")
+    print("PASS: all gateways see a regular signing key owned by UID 10001 with mode 0600.")
     return 0
 
 
