@@ -526,7 +526,10 @@ def create_app() -> FastAPI:
         try:
             if protect_list:
                 catalogs.require_approval(server)
-            resp = await http.post(srv["url"], content=raw, headers=downstream_headers(op_id))
+            # HTTPX limits individual network waits; S1 also needs a deadline
+            # for receiving the complete catalog.
+            async with asyncio.timeout(settings.stage_timeout_s if protect_list else None):
+                resp = await http.post(srv["url"], content=raw, headers=downstream_headers(op_id))
             if protect_list:
                 # Verify the exact response that would otherwise reach the agent.
                 resp.raise_for_status()
@@ -535,6 +538,7 @@ def create_app() -> FastAPI:
                 timings["schema_ms"] = (time.perf_counter() - check_started) * 1000
         except Exception as e:  # FR-100: fail closed
             if protect_list:
+                timings["forward_ms"] = (time.perf_counter() - ts) * 1000
                 return await refuse_schema(e)
             if op_id:
                 try:

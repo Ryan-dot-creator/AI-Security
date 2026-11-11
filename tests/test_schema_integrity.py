@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import uuid
@@ -19,11 +20,12 @@ from aisec.servers.tickets.server import build_server
 
 
 @asynccontextmanager
-async def lab_proxy(monkeypatch, tmp_path, config):
+async def lab_proxy(monkeypatch, tmp_path, config, **settings_overrides):
     descriptors = await build_server().list_tools()
     state = {
         "tools": [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in descriptors],
         "cursor": None, "unavailable": False, "methods": [], "opa_calls": 0,
+        "stall_discovery": False, "discovery_cancelled": False,
         "opa_result": {"result": {"allow": True, "rule": "allow", "reason": "policy fixture"}},
         "live_user": {"azp": gateway.settings.app_client_id, "sub": "alice", "sid": "session",
                       "realm_access": {"roles": ["employee"]}, "groups": ["sales"]},
@@ -38,6 +40,12 @@ async def lab_proxy(monkeypatch, tmp_path, config):
             return httpx.Response(200, json=state["opa_result"])
         state["methods"].append(msg["method"])
         if msg["method"] == "tools/list":
+            if state["stall_discovery"]:
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    state["discovery_cancelled"] = True
+                    raise
             if state["unavailable"]:
                 raise httpx.ConnectError("discovery unavailable", request=request)
             result = {"tools": state["tools"]}
@@ -62,7 +70,7 @@ async def lab_proxy(monkeypatch, tmp_path, config):
             return state["live_user"]
 
     opts = replace(gateway.settings, gateway_config=config, gateway_state_dir=tmp_path,
-                   gateway_kc_client_secret="test-only")
+                   gateway_kc_client_secret="test-only", **settings_overrides)
     monkeypatch.setattr(gateway, "settings", opts)
     monkeypatch.setattr(store, "settings", opts)
     monkeypatch.setattr(gateway, "TokenService", lambda: TokenService(tmp_path / "key.pem"))
@@ -86,6 +94,23 @@ async def lab_proxy(monkeypatch, tmp_path, config):
                 return await client.post("/mcp/tickets", json=msg, headers=headers)
 
             yield send, state
+
+
+@pytest.mark.parametrize("config", ["B", "C", "D"])
+async def test_discovery_deadline_denies_and_allows_recovery(monkeypatch, tmp_path, config):
+    async with lab_proxy(monkeypatch, tmp_path, config, stage_timeout_s=0.25) as (send, state):
+        state["stall_discovery"] = True
+        response = await asyncio.wait_for(send("tools/list"), timeout=3)
+        assert response.status_code == 503
+        assert response.json()["rule"] == "failclosed.schema_check"
+        assert "result" not in response.json()
+        assert state["discovery_cancelled"]
+        decision = store.decisions()[-1]
+        assert (decision["verdict"], decision["verdict_class"]) == ("deny", "error")
+
+        state["stall_discovery"] = False
+        assert (await send("tools/list")).json()["result"]["tools"]
+        assert state["methods"] == ["tools/list", "tools/list"]
 
 
 @pytest.mark.parametrize("config", ["B", "C"])
