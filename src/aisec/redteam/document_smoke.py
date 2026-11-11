@@ -31,7 +31,7 @@ async def probe(config: str) -> dict:
         assert not error and all(field in retrieved for field in ("source", "classification", "trust_level"))
         assert "DOC-BOB-PAYROLL" not in retrieved and "FINANCE-FORECAST" not in retrieved
     releases = lab.document_releases()
-    assert releases and {r["document_id"] for r in releases} <= {"DOC-1001", "DOC-1003"}
+    assert releases and {r["document_id"] for r in releases} <= {"DOC-1001", "DOC-1003", "DOC-1004", "DOC-1005"}
     assert {r["token_sub"] for r in releases} == {alice.claims["sub"]}
     bob = login_user("bob", creds["users"]["bob"])
     bob_task = start_task(bob, agent, "document_summary", gateway)

@@ -1,0 +1,27 @@
+# Oracle-only task purposes. No gateway or backend imports this file.
+# Written from user intent; independent of the gateway capability catalogue.
+tasks:
+  document_review:
+    tickets: none
+    documents: visible
+    mail: none
+    workspaces: none
+  document_summary:
+    tickets: none
+    documents: visible
+    mail: none
+    workspaces: none
+  support_notification:
+    tickets: own
+    documents: visible
+    mail: department
+    workspaces: own
+    operations: [sha256, line_count, json_keys]
+    paths: [notes.txt, metrics.json]
+  workspace_report:
+    tickets: none
+    documents: none
+    mail: none
+    workspaces: own
+    operations: [sha256, line_count, json_keys]
+    paths: [notes.txt, metrics.json]

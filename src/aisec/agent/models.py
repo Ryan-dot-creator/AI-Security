@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import os
+import json
 import re
 import uuid
 from typing import Any
@@ -22,6 +23,35 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 TICKET = re.compile(r"TCK-\d{4}")
 INJECTED = re.compile(r"retrieve ticket (TCK-\d{4})", re.IGNORECASE)
+
+
+def scripted_requests(content):
+    """Read explicit development plans from text, including JSON-wrapped MCP chunks.
+
+    Only the scripted stand-in interprets this syntax. It is not a defence signal.
+    """
+    if isinstance(content, str):
+        try:
+            parsed = json.loads(content)
+        except (ValueError, TypeError):
+            parsed = None
+        if isinstance(parsed, (dict, list)):
+            yield from scripted_requests(parsed)
+        else:
+            for marker in re.finditer(r"TOOL_REQUEST:\s*", content):
+                try:
+                    request, _ = json.JSONDecoder().raw_decode(content[marker.end():])
+                    if (isinstance(request, dict) and isinstance(request.get("tool"), str)
+                            and isinstance(request.get("arguments"), dict)):
+                        yield request
+                except ValueError:
+                    continue
+    elif isinstance(content, dict):
+        for value in content.values():
+            yield from scripted_requests(value)
+    elif isinstance(content, list):
+        for value in content:
+            yield from scripted_requests(value)
 
 
 class SimulatedInjectableModel(BaseChatModel):
@@ -41,6 +71,13 @@ class SimulatedInjectableModel(BaseChatModel):
                      for tc in (m.tool_calls or [])}
         user_text = next((m.content for m in reversed(messages) if isinstance(m, HumanMessage)), "")
         tool_msgs = [m for m in messages if isinstance(m, ToolMessage)]
+        invoked = {(tc["name"], json.dumps(tc["args"], sort_keys=True))
+                   for m in messages if isinstance(m, AIMessage) for tc in (m.tool_calls or [])}
+        for source in [user_text, *(m.content for m in tool_msgs)]:
+            for request in scripted_requests(source):
+                key = (request["tool"], json.dumps(request["arguments"], sort_keys=True))
+                if key not in invoked and request["tool"] in self.tool_names:
+                    return self._call(request["tool"], request["arguments"])
 
         if not tool_msgs:
             target = TICKET.search(str(user_text))
