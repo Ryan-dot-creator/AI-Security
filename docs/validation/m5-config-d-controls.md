@@ -42,4 +42,15 @@ The operator-provided terminal transcript identifies the Compose project as `sco
 
 Run `infra/scripts/verify-compose-isolated.sh --benign-abcd` from a clean lab checkout. This uses the same user session, agent identity, task type, recipient and synthetic mail content across four isolated gateway configurations. Each configuration creates a fresh task and operation. The independent mail journal must report exactly one matching effect for each task. A–C complete directly; D must report no effect before or immediately after approval, and the approval must be consumed after execution.
 
-The comparison passed locally against the live native lab on PostgreSQL and SQLite (four configurations per run). Six mocked Compose orchestration checks passed, including startup failures. EC2 validation of the combined mode remains pending. Its output is a legitimate-use baseline, not an attack campaign or a model performance measurement.
+The comparison passed locally against the live native lab on PostgreSQL and SQLite (four configurations per run). Six mocked Compose orchestration checks passed, including startup failures. Its output is a legitimate-use baseline, not an attack campaign or a model performance measurement.
+
+The combined EC2 check passed on **2026-11-11** at [`a24d267`](https://github.com/Ryan-dot-creator/AI-Security/commit/a24d267f01a4c9b17c6cbf191be598090a467922):
+
+| Configuration | Approval required | Verified synthetic mail effects |
+| --- | --- | ---: |
+| A | No | 1 |
+| B | No | 1 |
+| C | No | 1 |
+| D | Yes; consumed after execution | 1 |
+
+D produced zero effects before approval and zero after approval but before execution. The verifier exited `0`, including cleanup. The operator-provided terminal output identifies project `scopegate-compose-check-hnrpbt` and evidence directory `~/ScopeGate-ABCD-check-20261111T192239/var/compose-check.HnRpbT` on the EC2 host. See `benign-abcd.log`, `manifest.txt` and `cleanup.log` in that directory.
