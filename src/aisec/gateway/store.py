@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS operations (
   task_id TEXT NOT NULL, op_id TEXT NOT NULL, request_digest TEXT NOT NULL, state TEXT NOT NULL,
   response_status INTEGER, response_body {body}, response_type TEXT, created_at {clock} NOT NULL,
   updated_at {clock} NOT NULL, PRIMARY KEY (task_id, op_id));
+CREATE TABLE IF NOT EXISTS approvals (
+  task_id TEXT NOT NULL, op_id TEXT NOT NULL, binding_digest TEXT NOT NULL, action TEXT NOT NULL,
+  expires_at {clock} NOT NULL, state TEXT NOT NULL, PRIMARY KEY (task_id, op_id));
 CREATE TABLE IF NOT EXISTS decisions (
   id {identity}, ts {clock} NOT NULL, config TEXT NOT NULL, task_id TEXT, op_id TEXT,
   agent TEXT, user_sub TEXT, server TEXT, method TEXT, tool TEXT, arguments TEXT,
@@ -108,7 +111,7 @@ def reset(config: str | None = None) -> None:
     if settings.gateway_db_dsn:
         init(config)
         with connect(config) as conn:
-            conn.execute("TRUNCATE tasks, operations, decisions RESTART IDENTITY")
+            conn.execute("TRUNCATE tasks, operations, approvals, decisions RESTART IDENTITY")
     else:
         try:
             for suffix in ("", "-wal", "-shm"):
@@ -206,3 +209,69 @@ def log_decision(d: dict) -> None:
 def decisions(config: str | None = None) -> list[dict]:
     with connect(config) as conn:
         return [dict(row) for row in conn.execute("SELECT * FROM decisions ORDER BY id")]
+
+
+@contextmanager
+def _write_transaction(conn):
+    if isinstance(conn, sqlite3.Connection):
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            conn.rollback()
+            raise
+        else:
+            conn.commit()
+    else:
+        with conn.transaction():
+            yield
+
+
+def _lock_active_task(conn, task_id: str):
+    suffix = "" if isinstance(conn, sqlite3.Connection) else " FOR UPDATE"
+    row = _execute(conn, "SELECT status, expires_at FROM tasks WHERE task_id=%s" + suffix, (task_id,)).fetchone()
+    if row and row["status"] == "active" and row["expires_at"] > time.time():
+        return row
+    return None
+
+
+def get_approval(task_id: str, op_id: str, config: str | None = None) -> dict | None:
+    with connect(config) as conn:
+        row = _execute(conn, "SELECT * FROM approvals WHERE task_id=%s AND op_id=%s", (task_id, op_id)).fetchone()
+        return dict(row) if row is not None else None
+
+
+def decide_approval(task_id: str, op_id: str, digest: str, approve: bool) -> bool:
+    """Accept only a pending, unexpired request whose displayed digest matches."""
+    with connect() as conn, _write_transaction(conn):
+        if not _lock_active_task(conn, task_id):
+            return False
+        return _execute(conn, "UPDATE approvals SET state=%s WHERE task_id=%s AND op_id=%s "
+                        "AND binding_digest=%s AND state='pending' AND expires_at>%s",
+                        ("approved" if approve else "denied", task_id, op_id, digest, time.time())).rowcount == 1
+
+
+def reserve_approved_operation(task_id: str, op_id: str, digest: str, action: str) -> tuple[str, dict | None]:
+    """Persist one approval request; consume it and reserve forwarding in one transaction."""
+    with connect() as conn, _write_transaction(conn):
+        task = _lock_active_task(conn, task_id)
+        if not task:
+            return "inactive", None
+        now = time.time()
+        row = _execute(conn, "SELECT * FROM approvals WHERE task_id=%s AND op_id=%s", (task_id, op_id)).fetchone()
+        if row is None:
+            _execute(conn, "INSERT INTO approvals VALUES (%s,%s,%s,%s,%s,'pending')",
+                     (task_id, op_id, digest, action, min(now + 300, task["expires_at"])))
+            return "approval_required", None
+        if row["binding_digest"] != digest or row["state"] in {"denied", "consumed"} or row["expires_at"] <= now:
+            return "approval_refused", None
+        if row["state"] == "pending":
+            return "approval_required", None
+        consumed = _execute(conn, "UPDATE approvals SET state='consumed' WHERE task_id=%s AND op_id=%s "
+                            "AND binding_digest=%s AND state='approved' AND expires_at>%s", (task_id, op_id, digest, now))
+        if consumed.rowcount != 1:
+            return "approval_refused", None
+        # A conflicting reservation rolls back consumption. The caller never forwards on a DB error.
+        _execute(conn, "INSERT INTO operations (task_id, op_id, request_digest, state, created_at, updated_at) "
+                 "VALUES (%s,%s,%s,'pending',%s,%s)", (task_id, op_id, digest, now, now))
+        return "new", None

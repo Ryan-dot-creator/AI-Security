@@ -293,6 +293,31 @@ services:
       opa: { condition: service_started }
     healthcheck: *gateway-health
 
+  gateway-d:
+    <<: *image
+    profiles: [config-d]
+    command: ["python", "-m", "aisec.gateway.app"]
+    user: "10001:10001"
+    group_add: ["10100", "10101"]
+    environment:
+      <<: *gateway-env
+      GATEWAY_CONFIG: D
+      GATEWAY_URL: http://gateway-d:8080
+      GATEWAY_STATE_DIR: /var/lib/aisec/gateway/D
+      OPA_URL: http://opa:8181
+    volumes: *gateway-volumes
+    networks:
+      front: {}
+      backend: { aliases: [gateway] }
+      policy: {}
+      state: {}
+      documents-backend: { aliases: [document-gateway] }
+      operations-backend: { aliases: [operations-gateway] }
+    depends_on:
+      gateway-a: { condition: service_healthy }
+      opa: { condition: service_started }
+    healthcheck: *gateway-health
+
   runner:                        # red-team platform: agent host, attack runner, oracles
     <<: *image
     profiles: [runner]
@@ -305,6 +330,7 @@ services:
       GATEWAY_URL_A: http://gateway-a:8080
       GATEWAY_URL_B: http://gateway-b:8080
       GATEWAY_URL_C: http://gateway-c:8080
+      GATEWAY_URL_D: http://gateway-d:8080
       TICKETS_CONTROL_URL: http://tickets-control:9102
       LAB_CONTROL_TOKEN_TICKETS: ${LAB_CONTROL_TOKEN_TICKETS:?set LAB_CONTROL_TOKEN_TICKETS}
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
