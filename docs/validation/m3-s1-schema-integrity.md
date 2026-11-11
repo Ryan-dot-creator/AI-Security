@@ -13,7 +13,9 @@ description and argument schema. JSON object key order and tool list order do
 not affect the comparison.
 
 1. On `tools/list`, the gateway verifies the exact response before returning it
-   to the agent. An added, missing or changed tool blocks the catalog.
+   to the agent. An added, missing or changed tool blocks the catalog. Protected
+   discovery must receive the complete response within `STAGE_TIMEOUT_S`;
+   a timeout returns HTTP 503 and is recorded as a schema-check error.
 2. On `tools/call`, it checks the tool name and obtains a fresh catalog before
    reserving or forwarding the operation. An approval from earlier discovery
    does not permit a tool call after a schema change.

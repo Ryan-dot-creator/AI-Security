@@ -16,7 +16,8 @@ from aisec.common.config import ROOT
 
 
 @pytest.mark.parametrize("startup_fails", [False, True])
-def test_verifier_always_cleans_only_its_own_project(tmp_path, startup_fails):
+@pytest.mark.parametrize("mode", ["base", "config-d", "benign-abcd"])
+def test_verifier_always_cleans_only_its_own_project(tmp_path, startup_fails, mode):
     repo = tmp_path / "repo"
     script = repo / "infra/scripts/verify-compose-isolated.sh"
     script.parent.mkdir(parents=True)
@@ -46,7 +47,8 @@ def test_verifier_always_cleans_only_its_own_project(tmp_path, startup_fails):
            "DOCKER_TRACE": str(trace), "FAKE_UP_FAIL": str(int(startup_fails)),
            "COMPOSE_PROJECT_NAME": "aisec-lab", "LAB_IMAGE": "aisec-lab:dev",
            "POSTGRES_ADMIN_PASSWORD": "parent-only"}
-    result = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True)
+    cmd = ["bash", str(script)] + ([f"--{mode}"] if mode != "base" else [])
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True)
     assert (result.returncode == 0) is (not startup_fails)
     entries = [json.loads(line) for line in trace.read_text().splitlines()]
     operations = [e for e in entries if "up" in e["args"] or "down" in e["args"] or "run" in e["args"]]
@@ -56,5 +58,21 @@ def test_verifier_always_cleans_only_its_own_project(tmp_path, startup_fails):
     for entry in operations:
         args = entry["args"]
         assert args[args.index("-p") + 1] == entry["project"] != "aisec-lab"
+        assert ("--profile" in args) is (mode != "base")
+        if mode != "base":
+            assert args[args.index("--profile") + 1] == "config-d"
+    if mode != "base":
+        startup = next(e["args"] for e in operations if "up" in e["args"])
+        services = ["gateway-d", "operations", "operations-control"]
+        if mode == "benign-abcd":
+            services += ["gateway-b", "gateway-c"]
+        assert startup[-len(services):] == services
+        invocations = [e["args"] for e in operations if "run" in e["args"]]
+        assert len(invocations) == (0 if startup_fails else 1)
+        if invocations:
+            module = ["-m", "aisec.validation.approval_smoke"]
+            if mode == "benign-abcd":
+                module += ["--all-configurations"]
+            assert invocations[0][-len(module):] == module
     assert any("down" in e["args"] and "--volumes" in e["args"] for e in operations)
     assert not list((repo / "var").glob("*/lab.env"))

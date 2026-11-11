@@ -73,6 +73,7 @@ POLICY_DATA = json.loads(
 STAGES = {
     "A": set(),            # authentication, task binding, token issuance, backend authz only
     "B": {"S1", "S2", "S4"},  # + schema integrity, identity/resource authorization and argument validation
+    "D": {"S1", "S2", "S3", "S4", "S5", "S6", "S8"},
     "C": {"S1", "S2", "S3", "S4"},  # + task scope: only the tools and resources the declared task needs
 }
 
@@ -151,7 +152,7 @@ async def evaluate(client: httpx.AsyncClient, opa_url: str, config: str, *, user
             return Decision(False, "invalid document identifier", "S4.document_id")
         meta = await asyncio.to_thread(pip.document_attributes, resource_id)
     data = {
-        "configuration": config,
+        "configuration": "C" if config == "D" else config,
         "principal": {"subject": user["sub"], "roles": (user.get("realm_access") or {}).get("roles", []),
                       "groups": user.get("groups") or []},
         "agent": {"client_id": agent_client},

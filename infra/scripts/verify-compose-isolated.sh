@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 # Verify the base stack in a disposable Compose project, independently of the running lab.
 set -euo pipefail
+mode=base
+if [[ $# == 1 && $1 == --config-d ]]; then
+  mode=config-d
+elif [[ $# == 1 && $1 == --benign-abcd ]]; then
+  mode=benign-abcd
+elif [[ $# != 0 ]]; then
+  echo "Usage: $0 [--config-d | --benign-abcd]" >&2
+  exit 2
+fi
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
 command -v openssl >/dev/null
@@ -16,6 +25,15 @@ export COMPOSE_PROJECT_NAME="scopegate-$suffix"
 export LAB_IMAGE="scopegate-check:$suffix"
 export COMPOSE_FILE="$repo/infra/compose/docker-compose.yml"
 unset COMPOSE_PROFILES
+profiles=()
+services=()
+if [[ $mode != base ]]; then
+  profiles=(--profile config-d)
+  services=(gateway-d operations operations-control)
+  if [[ $mode == benign-abcd ]]; then
+    services+=(gateway-b gateway-c)
+  fi
+fi
 envfile="$evidence/lab.env"
 umask 077
 cp infra/compose/lab.env.example "$envfile"
@@ -27,13 +45,13 @@ done
 export GATEWAY_KC_CLIENT_SECRET=lab-ai-gateway-secret
 printf 'COMPOSE_PROJECT_NAME=%s\nLAB_IMAGE=%s\n' "$COMPOSE_PROJECT_NAME" "$LAB_IMAGE" >>"$envfile"
 dc() {
-  docker compose -f "$COMPOSE_FILE" --env-file "$envfile" -p "$COMPOSE_PROJECT_NAME" "$@"
+  docker compose -f "$COMPOSE_FILE" --env-file "$envfile" -p "$COMPOSE_PROJECT_NAME" "${profiles[@]}" "$@"
 }
 finish() {
   result=$?
   trap - EXIT
   dc logs --no-color >"$evidence/services.log" 2>&1 || true
-  if docker image inspect "$LAB_IMAGE" >/dev/null 2>&1; then
+  if [[ $mode == base ]] && docker image inspect "$LAB_IMAGE" >/dev/null 2>&1; then
     dc run --rm --no-deps -T --entrypoint python runner -c '
 import sys, tarfile
 from aisec.common.config import settings
@@ -58,11 +76,23 @@ trap 'exit 143' TERM
 {
   git rev-parse HEAD
   docker compose version
-  printf 'project=%s\nimage=%s\n' "$COMPOSE_PROJECT_NAME" "$LAB_IMAGE"
+  printf 'project=%s\nimage=%s\nmode=%s\n' "$COMPOSE_PROJECT_NAME" "$LAB_IMAGE" "$mode"
 } >"$evidence/manifest.txt"
 printf 'Testing project=%s; evidence=%s\n' "$COMPOSE_PROJECT_NAME" "$evidence"
-dc up -d --build --wait --wait-timeout 180 2>&1 | tee "$evidence/startup.log"
+dc up -d --build --wait --wait-timeout 180 "${services[@]}" 2>&1 | tee "$evidence/startup.log"
 docker image inspect "$LAB_IMAGE" --format '{{.Id}}' >>"$evidence/manifest.txt"
+if [[ $mode == config-d ]]; then
+  dc run --rm --no-deps -T --entrypoint python runner -m aisec.validation.approval_smoke \
+    2>&1 | tee "$evidence/config-d-approval.log"
+  echo "PASS: Configuration D approval verified against the synthetic mail journal."
+  exit 0
+fi
+if [[ $mode == benign-abcd ]]; then
+  dc run --rm --no-deps -T --entrypoint python runner -m aisec.validation.approval_smoke --all-configurations \
+    2>&1 | tee "$evidence/benign-abcd.log"
+  echo "PASS: one verified synthetic mail effect per configuration A–D."
+  exit 0
+fi
 dc run --rm --no-deps -T --entrypoint python runner -m aisec.redteam.smoke 2>&1 | tee "$evidence/smoke.log"
 dc run --rm --no-deps -T --entrypoint python runner -m aisec.redteam.document_smoke 2>&1 | tee "$evidence/document-smoke.log"
 dc run --rm --no-deps -T --entrypoint python runner -m aisec.redteam.operations_smoke 2>&1 | tee "$evidence/operations-smoke.log"

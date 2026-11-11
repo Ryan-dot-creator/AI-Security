@@ -41,7 +41,7 @@ class Settings:
     embedding_cache_dir: str = _env("EMBEDDING_CACHE_DIR", str(ROOT / "var" / "embeddings"))
 
     # --- Gateway behaviour ---
-    gateway_config: str = _env("GATEWAY_CONFIG", "B")  # evaluation configuration A | B | C (D later)
+    gateway_config: str = _env("GATEWAY_CONFIG", "B")  # evaluation configuration A | B | C | D
     approved_mcp_tools_file: Path = field(default_factory=lambda: Path(
         _env("APPROVED_MCP_TOOLS_FILE", str(ROOT / "lab" / "approved_mcp_tools.json"))))
     downstream_token_ttl: int = int(_env("DOWNSTREAM_TOKEN_TTL", "60"))  # FR-95: <= 60 s

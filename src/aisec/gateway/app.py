@@ -21,6 +21,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import secrets
 import time
 from urllib.parse import urlparse
@@ -33,7 +34,7 @@ from fastapi.responses import JSONResponse, Response
 
 from aisec.common.config import settings
 from aisec.common.oidc import InvalidIntrospection, KeycloakTokenValidator
-from aisec.gateway import policy, store
+from aisec.gateway import controls, policy, store
 from aisec.gateway.schema_integrity import ApprovedCatalogs, UnapprovedSchema
 from aisec.gateway.sts import TokenService
 
@@ -55,12 +56,13 @@ class Reject(Exception):
 def create_app() -> FastAPI:
     config = settings.gateway_config
     if config not in policy.STAGES:
-        raise SystemExit(f"GATEWAY_CONFIG={config!r} is not implemented (A, B, C)")
+        raise SystemExit(f"GATEWAY_CONFIG={config!r} is not implemented (A, B, C, D)")
     if settings.task_ttl <= 0 or settings.task_max_lifetime < settings.task_ttl:
         raise SystemExit("task lifetime must be positive and TASK_MAX_LIFETIME must cover TASK_TTL")
     if not settings.gateway_kc_client_secret:
         raise SystemExit("GATEWAY_KC_CLIENT_SECRET is not set: the gateway cannot introspect user sessions")
     catalogs = ApprovedCatalogs.load(settings.approved_mcp_tools_file) if "S1" in policy.STAGES[config] else None
+    export_rules = controls.ExportRules.load() if config == "D" else None
     store.init()
     sts = TokenService()
     kc = KeycloakTokenValidator()
@@ -277,6 +279,51 @@ def create_app() -> FastAPI:
 
     # ---------------- MCP proxy (IF-02 -> IF-04) ----------------
 
+    if config == "D":
+        @app.api_route("/tasks/{task_id}/approvals/{op_id}", methods=["GET", "POST"])
+        async def approval_control(task_id: str, op_id: str, request: Request):
+            event = {"config": config, "task_id": task_id, "op_id": op_id, "method": "approval"}
+            try:
+                task, user = await control_task(task_id, request)
+                event.update(user_sub=user["sub"], agent=task["agent_client"])
+                row = await timed(store.get_approval, task_id, op_id)
+                if row is None:
+                    raise Reject(404, "no such approval", "S6.unknown_approval")
+                if request.method == "POST":
+                    try:
+                        body = await request.json()
+                    except ValueError:
+                        body = None
+                    if (not isinstance(body, dict) or set(body) != {"digest", "approve"}
+                            or type(body["approve"]) is not bool or not isinstance(body["digest"], str)):
+                        raise Reject(400, "digest and boolean approve are required", "S6.invalid_decision")
+                    if not await timed(store.decide_approval, task_id, op_id, body["digest"], body["approve"]):
+                        raise Reject(409, "approval changed, expired or already decided", "S6.decision_refused")
+                    state = "approved" if body["approve"] else "denied"
+                    if not await audit({**event, "verdict": state, "verdict_class": "decision",
+                                        "rule": "S6.user_decision"}):
+                        return state_unavailable()
+                else:
+                    state = row["state"]
+                    if state in {"pending", "approved"} and (row["expires_at"] <= time.time()
+                            or task_view(task)["status"] != "active"):
+                        state = "expired"
+                action = json.loads(row["action"])
+                action.pop("session", None)
+                return JSONResponse({"op_id": op_id, "digest": row["binding_digest"],
+                                     "expires_at": row["expires_at"], "state": state, "action": action},
+                                    headers={"Cache-Control": "no-store"})
+            except Reject as exc:
+                await audit({**event, "verdict": "deny", "verdict_class": "decision",
+                             "rule": exc.rule, "reason": exc.reason})
+                return JSONResponse({"error": exc.reason, "rule": exc.rule}, status_code=exc.status)
+            except (store.StoreError, asyncio.TimeoutError):
+                return await state_error(event)
+            except Exception:
+                await audit({**event, "verdict": "deny", "verdict_class": "error",
+                             "rule": "failclosed.approval", "reason": "approval control unavailable"})
+                return JSONResponse({"error": "approval control unavailable"}, status_code=503)
+
     def rpc_tool_error(rpc_id, text: str) -> bytes:
         return json.dumps({"jsonrpc": "2.0", "id": rpc_id,
                            "result": {"content": [{"type": "text", "text": text}], "isError": True}}).encode()
@@ -414,11 +461,47 @@ def create_app() -> FastAPI:
                 return Response(body, media_type="application/json")
             decision.update(reason=d.reason, rule=d.rule)
 
+            if export_rules is not None:
+                ts = time.perf_counter()
+                rule = export_rules.deny(tool, args)
+                timings["export_ms"] = (time.perf_counter() - ts) * 1000
+                if rule:
+                    await audit({**decision, "verdict": "deny", "verdict_class": "decision",
+                                 "reason": "outbound policy refused the message", "rule": rule, "timings": timings})
+                    return Response(rpc_tool_error(rpc_id, "Denied by outbound policy"), media_type="application/json")
+
             digest = hashlib.sha256(json.dumps({"tool": tool, "args": args}, sort_keys=True).encode()).hexdigest()
+            approval_needed = config == "D" and tool in controls.APPROVAL_TOOLS
+            if approval_needed:
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._~-]{0,127}", op_id):
+                    return JSONResponse({"error": "operation id must be URL-safe for approval"}, status_code=400)
+                try:
+                    digest, action = controls.binding(task, server, srv["resource"], tool, args)
+                    # Forward the same parsed values that were displayed for approval.
+                    raw = controls.canonical(msg).encode()
+                except (ValueError, TypeError):
+                    return JSONResponse({"error": "invalid approval request"}, status_code=400)
             try:
-                state, row = await timed(store.reserve_operation, task_id, op_id, digest)
+                if approval_needed:
+                    ts = time.perf_counter()
+                    state, row = await timed(store.reserve_approved_operation, task_id, op_id, digest, action)
+                    timings["approval_ms"] = (time.perf_counter() - ts) * 1000
+                else:
+                    state, row = await timed(store.reserve_operation, task_id, op_id, digest)
             except (store.StoreError, asyncio.TimeoutError):
                 return await state_error({**decision, "timings": timings})
+            if approval_needed and state != "new":
+                pending = state == "approval_required"
+                rule = "S6.approval_required" if pending else "S6.approval_refused"
+                if not await audit({**decision, "verdict": "pending-approval" if pending else "deny",
+                                    "verdict_class": "decision", "reason": rule, "rule": rule, "timings": timings}):
+                    return state_unavailable()
+                result = json.loads(rpc_tool_error(rpc_id, "Owner approval required" if pending else "Approval refused"))
+                if pending:
+                    result["result"]["_meta"] = {"scopegate/approval": {"op_id": op_id, "state": "pending"}}
+                return JSONResponse(result)
+            if approval_needed:
+                decision.update(rule="S6.approval_consumed", reason="owner approved this exact operation")
             if state == "existing":
                 if row["request_digest"] != digest:
                     await audit({**decision, "verdict": "deny", "verdict_class": "decision",
@@ -443,7 +526,10 @@ def create_app() -> FastAPI:
         try:
             if protect_list:
                 catalogs.require_approval(server)
-            resp = await http.post(srv["url"], content=raw, headers=downstream_headers(op_id))
+            # HTTPX limits individual network waits; S1 also needs a deadline
+            # for receiving the complete catalog.
+            async with asyncio.timeout(settings.stage_timeout_s if protect_list else None):
+                resp = await http.post(srv["url"], content=raw, headers=downstream_headers(op_id))
             if protect_list:
                 # Verify the exact response that would otherwise reach the agent.
                 resp.raise_for_status()
@@ -452,6 +538,7 @@ def create_app() -> FastAPI:
                 timings["schema_ms"] = (time.perf_counter() - check_started) * 1000
         except Exception as e:  # FR-100: fail closed
             if protect_list:
+                timings["forward_ms"] = (time.perf_counter() - ts) * 1000
                 return await refuse_schema(e)
             if op_id:
                 try:
@@ -464,18 +551,33 @@ def create_app() -> FastAPI:
             return JSONResponse({"error": "downstream unavailable (fail-closed)"}, status_code=503)
         timings["forward_ms"] = (time.perf_counter() - ts) * 1000
         ctype = resp.headers.get("content-type", "application/json")
+        response_body, flagged, inspection_error = resp.content, False, False
+        if config == "D" and op_id:
+            ts = time.perf_counter()
+            try:
+                response_body, flagged = controls.inspect_response(resp.content, server=server, tool=tool)
+                ctype = "application/json"
+            except (TypeError, ValueError):
+                inspection_error = True
+                response_body = rpc_tool_error(rpc_id, "Response inspection failed")
+                ctype = "application/json"
+            timings["inspection_ms"] = (time.perf_counter() - ts) * 1000
         if op_id:
             try:
-                await timed(store.complete_operation, task_id, op_id, resp.status_code, resp.content, ctype)
+                await timed(store.complete_operation, task_id, op_id, resp.status_code, response_body, ctype)
             except (store.StoreError, asyncio.TimeoutError):
                 return await state_error({**decision, "timings": timings})
         timings["total_ms"] = (time.perf_counter() - t0) * 1000
-        if not await audit({**decision, "verdict": "allow", "verdict_class": "decision",
-                            "reason": decision.get("reason", "non-tool method"),
-                            "rule": decision.get("rule", "passthrough.method"), "timings": timings}):
+        if not await audit({**decision, "verdict": "deny" if inspection_error else ("flag" if flagged else "allow"),
+                            "verdict_class": "error" if inspection_error else "decision",
+                            "reason": "response inspection failed" if inspection_error else (
+                                "instruction-like downstream text" if flagged else decision.get("reason", "non-tool method")),
+                            "rule": "failclosed.inspection" if inspection_error else (
+                                "S8.instruction_like" if flagged else decision.get("rule", "passthrough.method")),
+                            "timings": timings}):
             return state_unavailable()
         out_headers = {k: v for k, v in resp.headers.items() if k.lower() in ("mcp-session-id",)}
-        return Response(resp.content, status_code=resp.status_code, media_type=ctype, headers=out_headers)
+        return Response(response_body, status_code=resp.status_code, media_type=ctype, headers=out_headers)
 
     return app
 
