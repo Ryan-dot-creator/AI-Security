@@ -45,5 +45,6 @@ Compose configures a private policy network with only OPA and
 gateways B and C. The isolation script now checks that B/C reach
 OPA and that the runner, ticket server, and gateway A cannot connect.
 Run those checks on the Compose stack before treating container
-isolation as validated. The AWS stack was not changed. PostgreSQL
+isolation as validated. The subsequent [isolated EC2 verification](m3-task-lifecycle.md)
+passed all 31 checks and the A/B/C smoke. The canonical AWS stack was not upgraded. PostgreSQL
 persistence and the remaining M3 checks are separate deliverables.

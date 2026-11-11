@@ -141,6 +141,20 @@ def terminate_task(task_id: str) -> None:
         _execute(conn, "UPDATE tasks SET status='terminated' WHERE task_id=%s", (task_id,))
 
 
+def extend_task(task_id: str, expires_at: float, user_sub: str, user_sid: str, agent_client: str) -> dict | None:
+    """Extend an active task atomically to an absolute deadline, never beyond its lifetime cap."""
+    now = time.time()
+    with connect() as conn:
+        row = _execute(
+            conn, "UPDATE tasks SET expires_at=%s WHERE task_id=%s AND status='active' "
+            "AND expires_at>%s AND expires_at<=%s AND created_at+%s>=%s "
+            "AND user_sub=%s AND user_sid=%s AND agent_client=%s RETURNING expires_at",
+            (expires_at, task_id, now, expires_at, settings.task_max_lifetime, expires_at,
+             user_sub, user_sid, agent_client),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
 def reserve_operation(task_id: str, op_id: str, request_digest: str) -> tuple[str, dict | None]:
     """The unique (task, operation) key elects exactly one caller to forward."""
     with connect() as conn:

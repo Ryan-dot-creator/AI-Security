@@ -65,4 +65,6 @@ verify a 503 with no backend release. The existing suite covers
 concurrent duplicates and distinct operation IDs. Run the Compose
 isolation script on the container deployment to verify that agents
 and tool servers cannot reach the database. Compose was checked
-statically; the running EC2 lab was not changed.
+statically initially. The subsequent [isolated EC2 Compose run](m3-task-lifecycle.md)
+passed all 31 isolation checks and the A/B/C smoke with PostgreSQL.
+The canonical running EC2 lab was not upgraded.

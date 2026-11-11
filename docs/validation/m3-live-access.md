@@ -68,6 +68,7 @@ The fixture accepts only a loopback Keycloak endpoint and restores the
 changed grant in a finally block. No identity-administration credential
 is given to the gateway, agent or tool server.
 
-Live Compose isolation and EC2 deployment have not been run for this
-change. The task query and explicit extension endpoints from IF-01 are
-separate remaining work; this change does not close all of M3.
+The [task lifecycle change](m3-task-lifecycle.md) subsequently added the
+query and explicit extension endpoints from IF-01. Its isolated EC2
+Compose verification passed the A/B/C smoke and 31 isolation checks.
+The live revocation tests above remain native-process evidence.

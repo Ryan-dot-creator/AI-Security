@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Verify the base stack in a disposable Compose project, independently of the running lab.
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$repo"
+command -v openssl >/dev/null
+docker compose version >/dev/null
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  echo "Commit the source changes before running container verification." >&2
+  exit 1
+fi
+mkdir -p "$repo/var"
+evidence="$(mktemp -d "$repo/var/compose-check.XXXXXX")"
+suffix="$(basename "$evidence" | tr '[:upper:]' '[:lower:]' | tr '.' '-')"
+export COMPOSE_PROJECT_NAME="scopegate-$suffix"
+export LAB_IMAGE="scopegate-check:$suffix"
+export COMPOSE_FILE="$repo/infra/compose/docker-compose.yml"
+unset COMPOSE_PROFILES
+envfile="$evidence/lab.env"
+umask 077
+cp infra/compose/lab.env.example "$envfile"
+chmod 600 "$envfile"
+for name in KC_ADMIN_PASSWORD LAB_CONTROL_TOKEN_GATEWAY LAB_CONTROL_TOKEN_TICKETS POSTGRES_ADMIN_PASSWORD GATEWAY_DB_PASSWORD; do
+  export "$name=$(openssl rand -hex 32)"
+  printf '%s=%s\n' "$name" "${!name}" >>"$envfile"
+done
+export GATEWAY_KC_CLIENT_SECRET=lab-ai-gateway-secret
+printf 'COMPOSE_PROJECT_NAME=%s\nLAB_IMAGE=%s\n' "$COMPOSE_PROJECT_NAME" "$LAB_IMAGE" >>"$envfile"
+dc() {
+  docker compose -f "$COMPOSE_FILE" --env-file "$envfile" -p "$COMPOSE_PROJECT_NAME" "$@"
+}
+finish() {
+  result=$?
+  trap - EXIT
+  dc logs --no-color >"$evidence/services.log" 2>&1 || true
+  if docker image inspect "$LAB_IMAGE" >/dev/null 2>&1; then
+    dc run --rm --no-deps -T --entrypoint python runner -c '
+import sys, tarfile
+from aisec.common.config import settings
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
+    runs = settings.var_dir / "runs"
+    if runs.is_dir():
+        archive.add(runs, arcname="runs")
+' >"$evidence/runs.tar" 2>"$evidence/export.log" || true
+  fi
+  # All lifecycle commands use the same randomly generated test project.
+  if ! dc down --volumes --remove-orphans >"$evidence/cleanup.log" 2>&1; then
+    echo "Test-project cleanup failed; see $evidence/cleanup.log" >&2
+    if test "$result" = 0; then result=1; fi
+  fi
+  rm -f "$envfile"
+  printf 'Verification exit=%s; evidence=%s; project=%s\n' "$result" "$evidence" "$COMPOSE_PROJECT_NAME"
+  exit "$result"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+{
+  git rev-parse HEAD
+  docker compose version
+  printf 'project=%s\nimage=%s\n' "$COMPOSE_PROJECT_NAME" "$LAB_IMAGE"
+} >"$evidence/manifest.txt"
+printf 'Testing project=%s; evidence=%s\n' "$COMPOSE_PROJECT_NAME" "$evidence"
+dc up -d --build --wait --wait-timeout 180 2>&1 | tee "$evidence/startup.log"
+docker image inspect "$LAB_IMAGE" --format '{{.Id}}' >>"$evidence/manifest.txt"
+dc run --rm --no-deps -T --entrypoint python runner -m aisec.redteam.smoke 2>&1 | tee "$evidence/smoke.log"
+(cd infra/compose && ./verify_isolation.sh --env-file "$envfile") 2>&1 | tee "$evidence/isolation.log"
+echo "PASS: scripted A/B/C smoke and container isolation."
