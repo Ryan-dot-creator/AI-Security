@@ -13,3 +13,15 @@ The `config-d` Compose profile adds the gateway on existing internal networks wi
 ## Local validation
 
 On 2026-11-11, the targeted suite passed 22 PostgreSQL checks and 11 SQLite checks using native Keycloak 26.8.0, OPA, and the MCP ticket/operations backends. Coverage included no side effect before approval, wrong caller/session rejection, changed arguments, expiry, owner denial, concurrent consumption, replay, marker rejection, and flagging with the original read still available. Existing idempotency, PostgreSQL state, and task-scope checks were included in the PostgreSQL run. The Compose profile was checked structurally; no Docker or EC2 run was performed for this revision.
+
+## Isolated EC2 approval check
+
+From a clean checkout of this revision on the lab host, run:
+
+```sh
+infra/scripts/verify-compose-isolated.sh --config-d
+```
+
+This starts Configuration D, the synthetic operations service and its journal endpoint, plus their Compose dependencies, in a temporary project. It does not use a model or run the campaign. The check reviews and approves one ordinary synthetic mail action. The independent journal must show zero effects before approval, zero after approval but before execution, and exactly one after execution, with the approval consumed. The verifier prints the evidence directory and removes only the temporary project. Its `config-d-approval.log` is deployment smoke evidence, not an A–D campaign result.
+
+The same approval flow passed locally on PostgreSQL and SQLite through the live gateway and authenticated journal HTTP endpoint. Four orchestration tests with simulated Docker verified project-scoped startup and cleanup, including startup failures. The EC2 run is still pending.

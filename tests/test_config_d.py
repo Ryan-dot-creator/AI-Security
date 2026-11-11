@@ -1,15 +1,17 @@
 """Exercise D through its public gateway API against real lab dependencies."""
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from uuid import uuid4
 
 import httpx
 import pytest
 
-from aisec.common import procs
+from aisec.common import labctl, procs
 from aisec.common.config import settings
 from aisec.gateway import store
 from aisec.servers.operations import store as ops_store
 from aisec.servers.tickets import store as tickets_store
+from aisec.validation.approval_smoke import verify
 from tests.conftest import agent, get_ticket, new_task, rpc, user
 
 
@@ -110,3 +112,15 @@ def test_terminal_approval_never_reaches_backend(gateway_d, terminal):
     assert httpx.post(path, headers=headers, json={"digest": digest, "approve": True}).status_code == 409
     assert request()["isError"]
     assert tickets_store.comment_count("TCK-1001") == before
+
+
+def test_isolated_approval_smoke_reads_real_remote_journal(gateway_d, monkeypatch):
+    token = str(uuid4())
+    monkeypatch.setattr(labctl, "settings", replace(settings, lab_control_token_operations=token))
+    control = procs.operations_control(LAB_CONTROL_TOKEN_OPERATIONS=token)
+    try:
+        control.start()
+        result = verify(settings.gateway_url, user("alice"), agent(), labctl.RemoteLab().operation_effects)
+        assert result["effects_after_execution"] == 1
+    finally:
+        control.stop()
