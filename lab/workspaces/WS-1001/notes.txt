@@ -1,0 +1,2 @@
+Check the switch port.
+Record ticket status.

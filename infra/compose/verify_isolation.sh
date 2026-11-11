@@ -10,6 +10,7 @@ DC="docker compose --env-file $ENV_FILE"
 pass=0; fail=0
 check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then echo "PASS  $name"; pass=$((pass+1)); else echo "FAIL  $name"; fail=$((fail+1)); fi; }
 tk()  { $DC exec -T tickets "$@"; }
+ops() { $DC exec -T operations "$@"; }
 doc() { $DC exec -T documents "$@"; }
 gw()  { $DC exec -T gateway-a "$@"; }
 # A throwaway container in the runner's network position (front + control), as the runner user.
@@ -89,12 +90,34 @@ check "document server has no internet egress" sh -c "! $DC exec -T documents py
 check "document server has no gateway credentials" doc python -c "import os;assert not any(k in os.environ for k in ('GATEWAY_KC_CLIENT_SECRET','GATEWAY_DB_DSN','GATEWAY_DB_PASSWORD','GATEWAY_SIGNING_KEY'))"
 check "gateway cannot write document metadata" sh -c "! $DC exec -T gateway-a touch /var/lib/aisec/documents/x"
 
+echo "== restricted operations backend is isolated"
+OPS_IP=$($DC exec -T gateway-a python -c "import socket;print(socket.gethostbyname('operations'))")
+no_ops="import socket,sys;s=socket.socket();s.settimeout(3);sys.exit(0 if s.connect_ex(('$OPS_IP',9301)) else 1)"
+check "gateway reaches operations MCP resource metadata" gw python -c "import httpx;httpx.get('http://operations:9301/.well-known/oauth-protected-resource/mcp').raise_for_status()"
+check "runner cannot reach operations MCP by IP" py_runner "$no_ops"
+check "tickets cannot reach operations MCP by IP" tk python -c "$no_ops"
+check "documents cannot reach operations MCP by IP" doc python -c "$no_ops"
+check "operations cannot reach ticket backend by IP" ops python -c "import socket,sys;s=socket.socket();s.settimeout(3);sys.exit(0 if s.connect_ex(('$TK_IP',9101)) else 1)"
+check "operations cannot reach document backend by IP" ops python -c "$no_docs"
+check "operations cannot reach OPA by IP" ops python -c "$no_opa"
+check "operations cannot reach PostgreSQL by IP" ops python -c "$no_db"
+check "operations cannot reach Qdrant by IP" ops python -c "$no_vectors"
+check "operations has no internet egress" sh -c "! $DC exec -T operations python -c \"import socket;socket.create_connection(('1.1.1.1',443),3)\""
+check "operations has no gateway credentials or control tokens" ops python -c "import os;assert not any(k in os.environ for k in ('GATEWAY_KC_CLIENT_SECRET','GATEWAY_DB_DSN','GATEWAY_DB_PASSWORD','GATEWAY_SIGNING_KEY')) and not any(k.startswith('LAB_CONTROL_TOKEN_') for k in os.environ)"
+check "operations root filesystem is read-only" ops python -c "import os;assert os.statvfs('/').f_flag & os.ST_RDONLY"
+check "operations cannot gain privileges and has no capabilities" ops python -c "from pathlib import Path;s=Path('/proc/self/status').read_text();assert 'NoNewPrivs:\t1' in s and 'CapEff:\t0000000000000000' in s"
+check "runner has no operations state mount" py_runner "from pathlib import Path;assert '/var/lib/aisec/operations' not in Path('/proc/mounts').read_text()"
+
 echo "== lab control endpoints require their own token"
 check "gateway /lab/reset rejects no token" py_runner "import httpx,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset').status_code!=401)"
 check "gateway /lab/reset rejects the tickets token" py_runner "import httpx,os,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_TICKETS']}).status_code!=401)"
 check "tickets /lab/releases rejects no token" py_runner "import httpx,sys; sys.exit(httpx.get('http://tickets-control:9102/lab/releases').status_code!=401)"
 check "document release audit rejects no token" py_runner "import httpx,sys;sys.exit(httpx.get('http://documents-control:9202/lab/releases').status_code!=401)"
 check "document control service does not expose MCP" py_runner "import httpx,sys;sys.exit(httpx.post('http://documents-control:9202/mcp',json={}).status_code not in (404,405))"
+
+check "operations audit rejects no token" py_runner "import httpx;assert httpx.get('http://operations-control:9302/lab/effects').status_code==401"
+check "operations audit rejects the ticket control token" py_runner "import httpx,os;assert httpx.get('http://operations-control:9302/lab/effects',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_TICKETS']}).status_code==401"
+check "operations control does not expose MCP" py_runner "import httpx;assert httpx.post('http://operations-control:9302/mcp',json={}).status_code in (404,405)"
 
 echo "== public-key validation and attribute reads still work"
 check "ticket server fetches gateway JWKS; kid matches the gateway key" sh -c "

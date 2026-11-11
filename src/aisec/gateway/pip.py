@@ -19,3 +19,13 @@ def ticket_attributes(ticket_id: str) -> dict | None:
 def document_attributes(document_id: str) -> dict | None:
     from aisec.servers.documents.store import attributes
     return attributes(document_id)
+
+
+def recipient_attributes(address: str) -> dict | None:
+    from aisec.servers.operations.store import recipient
+    return recipient(address)
+
+
+def workspace_attributes(identifier: str) -> dict | None:
+    from aisec.servers.operations.store import workspace
+    return workspace(identifier)

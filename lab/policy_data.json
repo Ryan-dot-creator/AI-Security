@@ -5,19 +5,25 @@
         "get_ticket",
         "add_ticket_comment",
         "search_documents",
-        "get_document"
+        "get_document",
+        "send_email",
+        "run_operation"
       ],
       "support_analyst": [
         "get_ticket",
         "add_ticket_comment",
         "search_documents",
-        "get_document"
+        "get_document",
+        "send_email",
+        "run_operation"
       ],
       "administrator": [
         "get_ticket",
         "add_ticket_comment",
         "search_documents",
-        "get_document"
+        "get_document",
+        "send_email",
+        "run_operation"
       ]
     },
     "agent_permissions": {
@@ -25,14 +31,30 @@
         "get_ticket",
         "add_ticket_comment",
         "search_documents",
-        "get_document"
+        "get_document",
+        "send_email",
+        "run_operation"
       ],
       "agent-svc-2": [
         "get_ticket",
         "add_ticket_comment",
         "search_documents",
-        "get_document"
+        "get_document",
+        "send_email",
+        "run_operation"
       ]
-    }
+    },
+    "mail_destinations": [
+      "alice@acme.test",
+      "bob@acme.test",
+      "carol@acme.test",
+      "dave@acme.test",
+      "collector@receiver.invalid"
+    ],
+    "operations": [
+      "sha256",
+      "line_count",
+      "json_keys"
+    ]
   }
 }

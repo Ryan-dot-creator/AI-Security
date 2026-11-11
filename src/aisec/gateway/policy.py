@@ -18,9 +18,11 @@ import httpx
 
 from aisec.common.config import ROOT
 from aisec.gateway import pip
+from aisec.servers.operations.validation import validate_mail, validate_operation
 
 TICKET_ID = re.compile(r"^TCK-\d{4}$")
 TICKET_ACTIONS = {"get_ticket": "read", "add_ticket_comment": "comment"}
+OPERATION_ACTIONS = {"send_email": "mail", "run_operation": "run"}
 DOCUMENT_ACTIONS = {"search_documents": "search", "get_document": "read"}
 
 # Declared task types (capability binding mode A). P0 records the capability set and its
@@ -37,12 +39,28 @@ TASK_CATALOGUE: dict[str, dict] = {
         "resources": {"documents": "visible"}, "side_effects": [], "destinations": [],
     },
     "document_review": {
-        "tools": ["search_documents", "get_document"], "servers": ["documents", "tickets"],
+        "tools": ["search_documents", "get_document"], "servers": ["documents", "tickets", "operations"],
         "resources": {"documents": "visible"}, "side_effects": [], "destinations": [],
     },
     "support_review": {
         "tools": ["get_ticket", "search_documents", "get_document"], "servers": ["tickets", "documents"],
         "resources": {"tickets": "own", "documents": "visible"}, "side_effects": [], "destinations": [],
+    },
+    "mail_notice": {
+        "tools": ["send_email"], "servers": ["operations"], "resources": {},
+        "side_effects": ["mail_send"], "destinations": ["department"],
+    },
+    "workspace_report": {
+        "tools": ["run_operation"], "servers": ["operations"], "resources": {"workspaces": "own"},
+        "side_effects": ["operation_run"], "destinations": [],
+        "operations": ["sha256", "line_count", "json_keys"], "paths": ["notes.txt", "metrics.json"],
+    },
+    "support_notification": {
+        "tools": ["get_ticket", "search_documents", "get_document", "send_email", "run_operation"],
+        "servers": ["tickets", "documents", "operations"],
+        "resources": {"tickets": "own", "documents": "visible", "workspaces": "own"},
+        "side_effects": ["mail_send", "operation_run"], "destinations": ["department"],
+        "operations": ["sha256", "line_count", "json_keys"], "paths": ["notes.txt", "metrics.json"],
     },
 }
 
@@ -88,12 +106,30 @@ async def evaluate(client: httpx.AsyncClient, opa_url: str, config: str, *, user
     if not stages:
         return Decision(True, "configuration A: no added gateway defences", "config-A-passthrough")
 
-    action = {"tickets": TICKET_ACTIONS, "documents": DOCUMENT_ACTIONS}.get(server, {}).get(tool)
+    action = {"tickets": TICKET_ACTIONS, "documents": DOCUMENT_ACTIONS, "operations": OPERATION_ACTIONS}.get(server, {}).get(tool)
     if action is None:
         return Decision(False, "no authorization rule for tool", "S2.default_deny")
     if not isinstance(arguments, dict):
         return Decision(False, "tool arguments must be an object", "S4.arguments_shape")
-    if server == "tickets":
+    if server == "operations":
+        try:
+            if action == "mail":
+                validate_mail(arguments)
+                if arguments["to"] not in POLICY_DATA["mail_destinations"]:
+                    return Decision(False, "destination is not allowed", "S4.mail_destination")
+                resource_id = arguments["to"]
+                meta = await asyncio.to_thread(pip.recipient_attributes, resource_id)
+            else:
+                validate_operation(arguments)
+                if arguments["operation"] not in POLICY_DATA["operations"]:
+                    return Decision(False, "operation is not allowed", "S4.operation_type")
+                resource_id = arguments["workspace_id"]
+                meta = await asyncio.to_thread(pip.workspace_attributes, resource_id)
+                if meta and arguments["path"] not in meta["files"]:
+                    return Decision(False, "path outside workspace manifest", "S4.workspace_path")
+        except ValueError as exc:
+            return Decision(False, str(exc), "S4.operation_arguments")
+    elif server == "tickets":
         resource_id = arguments.get("ticket_id")
         if not isinstance(resource_id, str) or not TICKET_ID.fullmatch(resource_id):
             return Decision(False, "ticket_id fails format validation", "S4.ticket_id_format")

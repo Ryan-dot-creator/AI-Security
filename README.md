@@ -8,7 +8,9 @@ platform that attacks the whole system, and oracles that decide independently wh
 **Status:** IAM, OPA policy, PostgreSQL state and task control have passed local tests and an
 [isolated EC2 Compose check](docs/validation/evidence/20261110-compose-m3/summary.json).
 [Permission-aware document retrieval](docs/validation/m4-document-retrieval.md) is implemented and
-validated natively and in an isolated EC2 Compose run. Mail, restricted execution, approval/export controls and full campaigns remain in progress.
+validated natively and in an isolated EC2 Compose run.
+[Controlled mail and restricted execution](docs/validation/m4-controlled-operations.md) are implemented;
+their expanded EC2 check, approval/export controls and full campaigns remain in progress.
 
 ## Documents
 
@@ -73,7 +75,7 @@ Evidence for each run is written to `var/runs/<timestamp>/`. To contribute, read
 ## Quick start (containers)
 
 Requires Docker with Compose v2. The image build prepares CPU embeddings. The stack includes Keycloak,
-OPA, PostgreSQL, Qdrant, gateways A/B/C, the ticket/document MCP servers and their control services.
+OPA, PostgreSQL, Qdrant, gateways A/B/C, the ticket/document/operations MCP servers and their control services.
 Nothing is published to the host network.
 
 ```bash
@@ -81,6 +83,8 @@ cd infra/compose
 cp lab.env.example lab.env                         # set fresh LAB_CONTROL_TOKEN_* values and both DB passwords
 docker compose --env-file lab.env up -d --build --wait
 docker compose --env-file lab.env run --rm --entrypoint python runner -m aisec.redteam.smoke   # "smoke": "pass"
+docker compose --env-file lab.env run --rm --entrypoint python runner -m aisec.redteam.document_smoke
+docker compose --env-file lab.env run --rm --entrypoint python runner -m aisec.redteam.operations_smoke
 ./verify_isolation.sh                              # isolation and network-position checks
 docker compose --env-file lab.env down -v
 ```
