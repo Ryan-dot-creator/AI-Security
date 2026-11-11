@@ -16,9 +16,12 @@ bash infra/scripts/check-defensive.sh
 ```
 
 The cleanup tests simulate Docker. After those tests pass, a second job
-starts a disposable Compose project and checks a legitimate mail action in
-A–D. The job reads the synthetic mail journal to verify one effect per
-configuration and confirms that D has no effect before approval and execution.
+starts a disposable Compose project and inspects its live network memberships,
+internal network settings, and published ports. This verifies the Docker
+topology, without probing network services or inspecting container secrets.
+The same job checks a legitimate mail action in A–D. It reads the synthetic mail
+journal to verify one effect per configuration and confirms that D has no
+effect before approval and execution.
 To run the same live check, use
 `bash infra/scripts/verify-compose-isolated.sh --benign-abcd` from a clean
 checkout and record the exact commit. Neither job measures model behavior.

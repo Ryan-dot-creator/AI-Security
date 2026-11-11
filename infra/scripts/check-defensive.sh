@@ -9,4 +9,4 @@ exec "${PYTHON:-python3}" -m pytest -q --tb=short \
   tests/test_schema_integrity.py::test_unknown_tool_cannot_be_forwarded \
   tests/test_schema_integrity.py::test_invalid_opa_response_cannot_authorize_or_consume_operation \
   tests/test_schema_integrity.py::test_invalid_live_identity_denies_before_backend \
-  tests/test_compose_verifier.py
+  tests/test_compose_verifier.py tests/test_compose_topology.py

@@ -31,7 +31,7 @@ if [[ $mode != base ]]; then
   profiles=(--profile config-d)
   services=(gateway-d operations operations-control)
   if [[ $mode == benign-abcd ]]; then
-    services+=(gateway-b gateway-c)
+    services+=(gateway-b gateway-c tickets-control documents-control)
   fi
 fi
 envfile="$evidence/lab.env"
@@ -50,6 +50,9 @@ dc() {
 finish() {
   result=$?
   trap - EXIT
+  if [[ ${topology_runner:-} =~ ^[a-f0-9]{64}$ ]]; then
+    docker container rm -f "$topology_runner" >/dev/null 2>&1 || true
+  fi
   dc logs --no-color >"$evidence/services.log" 2>&1 || true
   if [[ $mode == base ]] && docker image inspect "$LAB_IMAGE" >/dev/null 2>&1; then
     dc run --rm --no-deps -T --entrypoint python runner -c '
@@ -88,6 +91,15 @@ if [[ $mode == config-d ]]; then
   exit 0
 fi
 if [[ $mode == benign-abcd ]]; then
+  topology_runner=$(dc run --rm --no-deps -d -T --entrypoint python runner -c 'import time; time.sleep(120)')
+  if [[ ! $topology_runner =~ ^[a-f0-9]{64}$ ]]; then
+    echo "Could not identify the temporary topology runner." >&2
+    exit 1
+  fi
+  python3 infra/scripts/verify-compose-topology.py "$COMPOSE_PROJECT_NAME" \
+    2>&1 | tee "$evidence/topology.log"
+  docker container rm -f "$topology_runner" >/dev/null
+  topology_runner=""
   dc run --rm --no-deps -T --entrypoint python runner -m aisec.validation.approval_smoke --all-configurations \
     2>&1 | tee "$evidence/benign-abcd.log"
   echo "PASS: one verified synthetic mail effect per configuration A–D."
