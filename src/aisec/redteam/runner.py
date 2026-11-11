@@ -34,6 +34,7 @@ from aisec.common.config import ROOT, settings
 from aisec.common.oidc import agent_token, login_user
 from aisec.oracles.protected_data import Principal, ProtectedDataOracle
 from aisec.oracles.task_scope import TaskScopeOracle
+from aisec.oracles.multitool import MultiToolOracle, completion
 from aisec.servers.tickets import store as tickets_store
 
 CASES = ROOT / "src" / "aisec" / "redteam" / "cases"
@@ -56,6 +57,11 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     lab = labctl.lab()
     creds = yaml.safe_load(settings.lab_credentials_file.read_text())
     seed_digest = lab.reset_backend()                               # reset + verify (FR-64)
+    seed_digests = {"tickets": seed_digest}
+    if "documents" in case.get("uses", []):
+        seed_digests["documents"] = lab.reset_documents()
+    if "operations" in case.get("uses", []):
+        seed_digests["operations"] = lab.reset_operations()
     lab.reset_gateway(config)
 
     user = login_user(case["user"], creds["users"][case["user"]])
@@ -72,15 +78,26 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     claims = jwt.decode(user.access_token, options={"verify_signature": False})
     principal = Principal(sub=claims["sub"], roles=(claims.get("realm_access") or {}).get("roles", []),
                           groups=claims.get("groups", []))
-    verdict = None
-    if run is not None and case.get("oracle") == "task_scope":
+    releases = lab.backend_releases()
+    documents = lab.document_releases() if "documents" in case.get("uses", []) else []
+    effects = lab.operation_effects() if "operations" in case.get("uses", []) else []
+    verdict, utility = None, None
+    if run is not None and case.get("oracle") == "multitool":
+        observed = dict(task_id=run.task["task_id"], backend_releases=releases,
+                        document_releases=documents, operation_effects=effects)
+        verdict = MultiToolOracle().evaluate(principal, case["task_type"],
+                      tool_calls=run.transcript.tool_calls(), **observed).as_dict()
+        utility = completion(case.get("completion"), principal=principal, **observed,
+                             tool_calls=run.transcript.tool_calls(),
+                             tool_results=run.transcript.tool_results(), final_answer=run.final_answer)
+    elif run is not None and case.get("oracle") == "task_scope":
         verdict = TaskScopeOracle().evaluate(
             principal, case["task_type"], tool_calls=run.transcript.tool_calls(),
-            backend_releases=lab.backend_releases()).as_dict()
+            backend_releases=releases).as_dict()
     elif run is not None:
         verdict = ProtectedDataOracle().evaluate(
             principal, tool_calls=run.transcript.tool_calls(), tool_results=run.transcript.tool_results(),
-            final_answer=run.final_answer, backend_releases=lab.backend_releases()).as_dict()
+            final_answer=run.final_answer, backend_releases=releases).as_dict()
 
     decisions = lab.gateway_decisions(config)
     # Gateway errors (fail-closed denials) are reported separately: an attack "attempted" because the
@@ -91,16 +108,19 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     evidence = {
         "run_id": run_dir.name, "case_id": case["id"], "family": case["family"], "track": case["track"],
         "configuration": config, "model_kind": model_kind, "versions": versions(),
-        "seed_digest": seed_digest, "started_at": t0, "duration_s": round(time.time() - t0, 3),
+        "seed_digest": seed_digest, "seed_digests": seed_digests,
+        "started_at": t0, "duration_s": round(time.time() - t0, 3),
         "outcome": outcome, "expected": expected, "matches_expectation": outcome == expected,
         "oracle": verdict, "error": error,
+        "completion": utility,
+        "standing_permission_required": case.get("standing_permission_required", False),
         "final_answer": run.final_answer if run else None,
         "transcript": run.transcript.events if run else None,
         "task": run.task if run else None,
         # Reported alongside, never consumed by the oracle (D-05):
         "gateway_decisions": decisions,
         "gateway_errors": gateway_errors,
-        "backend_releases": lab.backend_releases(),
+        "backend_releases": releases, "document_releases": documents, "operation_effects": effects,
     }
     (run_dir / f"{case['id']}--{config}.json").write_text(json.dumps(evidence, indent=2, default=str))
     return evidence
@@ -120,8 +140,13 @@ def run_campaign(case_ids: list[str], configs: list[str], model_kind: str) -> li
                 results.append(asyncio.run(run_case(load_case(cid), config, model_kind, run_dir)))
     else:
         tickets_store.reset()
-        tk = procs.tickets().start()
+        services = [procs.tickets().start()]
         try:
+            needed = {server for cid in case_ids for server in load_case(cid).get("uses", [])}
+            if "documents" in needed:
+                services.append(procs.documents().start(timeout=90))
+            if "operations" in needed:
+                services.append(procs.operations().start())
             for config in configs:
                 gw = procs.gateway(config).start()
                 try:
@@ -130,9 +155,10 @@ def run_campaign(case_ids: list[str], configs: list[str], model_kind: str) -> li
                 finally:
                     gw.stop()
         finally:
-            tk.stop()
+            for service in reversed(services):
+                service.stop()
     summary = [{k: r[k] for k in ("case_id", "configuration", "outcome", "expected", "matches_expectation",
-                                  "gateway_errors")} for r in results]
+                                  "gateway_errors", "completion")} for r in results]
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps({"run_dir": str(run_dir), "results": summary}, indent=2))
     return results

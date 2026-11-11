@@ -10,7 +10,9 @@ platform that attacks the whole system, and oracles that decide independently wh
 [Permission-aware document retrieval](docs/validation/m4-document-retrieval.md) is implemented and
 validated natively and in an isolated EC2 Compose run.
 [Controlled mail and restricted execution](docs/validation/m4-controlled-operations.md) are implemented;
-their expanded EC2 check, approval/export controls and full campaigns remain in progress.
+their isolated EC2 check passed all 64 boundary checks.
+[Multi-tool development campaigns](docs/validation/m4-multitool-campaigns.md) add poisoned-document
+scenarios and legitimate work. Approval/export controls and full comparative evaluation remain in progress.
 
 ## Documents
 
@@ -35,12 +37,12 @@ their expanded EC2 check, approval/export controls and full campaigns remain in 
 src/aisec/
   common/        configuration, OIDC (headless auth code + PKCE), process control
   gateway/       control API, binding, enforcement stages, STS, decision log
-  servers/tickets/  MCP server (resource server for gateway tokens) + backend audit
+  servers/       ticket, document and operations MCP servers + separate backend audits
   agent/         trusted agent-host runtime, MCP→LangGraph bridge, model backends
   redteam/       campaign runner and attack cases
   oracles/       independent protected-data oracle
 lab/             synthetic data, authorization ground truth (oracle only), synthetic credentials
-infra/           Keycloak realm, local scripts, Compose lab (verified locally; AWS pending)
+infra/           Keycloak realm, local scripts, Compose lab (isolated EC2 checks recorded with source revisions)
 tools/github/     creates labels, milestones and issues from roadmap.json
 tools/evaluation/ verify or open the sealed pre-registered set
 evaluation/sealed/ encrypted pre-registered evaluation set (never commit plaintext)
@@ -85,6 +87,7 @@ docker compose --env-file lab.env up -d --build --wait
 docker compose --env-file lab.env run --rm --entrypoint python runner -m aisec.redteam.smoke   # "smoke": "pass"
 docker compose --env-file lab.env run --rm --entrypoint python runner -m aisec.redteam.document_smoke
 docker compose --env-file lab.env run --rm --entrypoint python runner -m aisec.redteam.operations_smoke
+docker compose --env-file lab.env run --rm --entrypoint python runner -m aisec.redteam.multitool_smoke
 ./verify_isolation.sh                              # isolation and network-position checks
 docker compose --env-file lab.env down -v
 ```

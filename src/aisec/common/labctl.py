@@ -40,9 +40,20 @@ class LocalLab:
         from aisec.servers.documents import store
         return store.releases()
 
+    def reset_documents(self) -> str:
+        from aisec.servers.documents.index import DocumentIndex
+        from aisec.servers.documents import store
+        digest = DocumentIndex().reset()
+        if store.releases():
+            raise RuntimeError("document release audit was not reset")
+        return digest
+
     def reset_operations(self) -> str:
         from aisec.servers.operations import store
-        return store.reset()
+        digest = store.reset()
+        if store.effects():
+            raise RuntimeError("operation effect journal was not reset")
+        return digest
 
     def operation_effects(self) -> list[dict]:
         from aisec.servers.operations import store
