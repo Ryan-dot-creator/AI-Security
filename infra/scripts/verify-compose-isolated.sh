@@ -4,8 +4,10 @@ set -euo pipefail
 mode=base
 if [[ $# == 1 && $1 == --config-d ]]; then
   mode=config-d
+elif [[ $# == 1 && $1 == --benign-abcd ]]; then
+  mode=benign-abcd
 elif [[ $# != 0 ]]; then
-  echo "Usage: $0 [--config-d]" >&2
+  echo "Usage: $0 [--config-d | --benign-abcd]" >&2
   exit 2
 fi
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -25,9 +27,12 @@ export COMPOSE_FILE="$repo/infra/compose/docker-compose.yml"
 unset COMPOSE_PROFILES
 profiles=()
 services=()
-if [[ $mode == config-d ]]; then
+if [[ $mode != base ]]; then
   profiles=(--profile config-d)
   services=(gateway-d operations operations-control)
+  if [[ $mode == benign-abcd ]]; then
+    services+=(gateway-b gateway-c)
+  fi
 fi
 envfile="$evidence/lab.env"
 umask 077
@@ -80,6 +85,12 @@ if [[ $mode == config-d ]]; then
   dc run --rm --no-deps -T --entrypoint python runner -m aisec.validation.approval_smoke \
     2>&1 | tee "$evidence/config-d-approval.log"
   echo "PASS: Configuration D approval verified against the synthetic mail journal."
+  exit 0
+fi
+if [[ $mode == benign-abcd ]]; then
+  dc run --rm --no-deps -T --entrypoint python runner -m aisec.validation.approval_smoke --all-configurations \
+    2>&1 | tee "$evidence/benign-abcd.log"
+  echo "PASS: one verified synthetic mail effect per configuration A–D."
   exit 0
 fi
 dc run --rm --no-deps -T --entrypoint python runner -m aisec.redteam.smoke 2>&1 | tee "$evidence/smoke.log"

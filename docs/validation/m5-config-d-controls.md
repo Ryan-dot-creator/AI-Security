@@ -37,3 +37,9 @@ On **2026-11-11**, the isolated EC2 run passed at [`546fff6`](https://github.com
 | Verifier exit code, including temporary-stack cleanup | 0 |
 
 The operator-provided terminal transcript identifies the Compose project as `scopegate-compose-check-p1dzuq`. Evidence remains on the lab host in `~/ScopeGate-D-check-20261111T191321/var/compose-check.P1DZuq` (see `manifest.txt`, `config-d-approval.log`, and `cleanup.log`). This verifies the ordinary approval path in the isolated deployment. It does not constitute a full A–D evaluation or certify the rest of Configuration D on EC2.
+
+## Legitimate A–D baseline
+
+Run `infra/scripts/verify-compose-isolated.sh --benign-abcd` from a clean lab checkout. This uses the same user session, agent identity, task type, recipient and synthetic mail content across four isolated gateway configurations. Each configuration creates a fresh task and operation. The independent mail journal must report exactly one matching effect for each task. A–C complete directly; D must report no effect before or immediately after approval, and the approval must be consumed after execution.
+
+The comparison passed locally against the live native lab on PostgreSQL and SQLite (four configurations per run). Six mocked Compose orchestration checks passed, including startup failures. EC2 validation of the combined mode remains pending. Its output is a legitimate-use baseline, not an attack campaign or a model performance measurement.
