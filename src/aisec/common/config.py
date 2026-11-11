@@ -34,6 +34,9 @@ class Settings:
     documents_resource: str = _env("DOCUMENTS_RESOURCE", "https://documents.lab.internal/mcp")
     documents_url: str = _env("DOCUMENTS_URL", "http://127.0.0.1:9201/mcp")
     documents_control_url: str = _env("DOCUMENTS_CONTROL_URL", "http://127.0.0.1:9202")
+    operations_resource: str = _env("OPERATIONS_RESOURCE", "https://operations.lab.internal/mcp")
+    operations_url: str = _env("OPERATIONS_URL", "http://127.0.0.1:9301/mcp")
+    operations_control_url: str = _env("OPERATIONS_CONTROL_URL", "http://127.0.0.1:9302")
     qdrant_url: str = _env("QDRANT_URL", "http://127.0.0.1:6333")
     embedding_cache_dir: str = _env("EMBEDDING_CACHE_DIR", str(ROOT / "var" / "embeddings"))
 
@@ -59,6 +62,8 @@ class Settings:
         _env("TICKETS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "tickets"))))
     documents_state_dir: Path = field(default_factory=lambda: Path(
         _env("DOCUMENTS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "documents"))))
+    operations_state_dir: Path = field(default_factory=lambda: Path(
+        _env("OPERATIONS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "operations"))))
     gateway_signing_key: Path | None = field(default_factory=lambda: (
         Path(_env("GATEWAY_SIGNING_KEY", "")) if _env("GATEWAY_SIGNING_KEY", "") else None))
     # Listen address. Empty: use the host of the service URL (local runs). Containers set 0.0.0.0.
@@ -71,6 +76,7 @@ class Settings:
     lab_control_token_gateway: str = _env("LAB_CONTROL_TOKEN_GATEWAY", "")
     lab_control_token_tickets: str = _env("LAB_CONTROL_TOKEN_TICKETS", "")
     lab_control_token_documents: str = _env("LAB_CONTROL_TOKEN_DOCUMENTS", "")
+    lab_control_token_operations: str = _env("LAB_CONTROL_TOKEN_OPERATIONS", "")
     tickets_control_url: str = _env("TICKETS_CONTROL_URL", "http://127.0.0.1:9102")
     lab_credentials_file: Path = field(default_factory=lambda: Path(
         _env("LAB_CREDENTIALS_FILE", str(ROOT / "lab" / "synthetic_users.yaml"))))
@@ -96,7 +102,9 @@ class Settings:
         return {"tickets": {"resource": self.tickets_resource, "url": self.tickets_url,
                             "scope": "tickets:read tickets:comment"},
                 "documents": {"resource": self.documents_resource, "url": self.documents_url,
-                              "scope": "documents:read"}}
+                              "scope": "documents:read"},
+                "operations": {"resource": self.operations_resource, "url": self.operations_url,
+                               "scope": "operations:mail operations:run"}}
 
 
 settings = Settings()

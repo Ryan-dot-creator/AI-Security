@@ -42,6 +42,7 @@ networks:
   state: { internal: true }
   documents-backend: { internal: true }
   retrieval: { internal: true }
+  operations-backend: { internal: true }
 
 secrets:
   build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
@@ -54,6 +55,7 @@ volumes:
   runner-data: {}
   documents-state: {}
   qdrant-data: {}
+  operations-state: {}
 
 services:
   gateway-db:
@@ -76,6 +78,7 @@ services:
     volumes:
       - ../opa/tickets.rego:/policy/tickets.rego:ro
       - ../opa/documents.rego:/policy/documents.rego:ro
+      - ../opa/operations.rego:/policy/operations.rego:ro
       - ../../lab/policy_data.json:/policy/policy_data.json:ro
     networks: [policy]
 
@@ -115,6 +118,44 @@ services:
     healthcheck:
       <<: *health
       test: ["CMD", "python", "-c", "import httpx; httpx.get('http://127.0.0.1:9202/healthz').raise_for_status()"]
+
+  operations:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.operations.server"]
+    user: "10005:10005"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777"]
+    environment: &operations-env
+      GATEWAY_URL: http://operations-gateway:8080
+      OPERATIONS_URL: http://operations:9301/mcp
+      OPERATIONS_CONTROL_URL: http://operations-control:9302
+      OPERATIONS_STATE_DIR: /var/lib/aisec/operations
+    volumes: [operations-state:/var/lib/aisec/operations]
+    networks: [operations-backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9301/.well-known/oauth-protected-resource/mcp').raise_for_status()"]
+
+  operations-control:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.operations.control"]
+    user: "10005:10005"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment:
+      <<: *operations-env
+      LAB_CONTROL_TOKEN_OPERATIONS: ${LAB_CONTROL_TOKEN_OPERATIONS:?set LAB_CONTROL_TOKEN_OPERATIONS}
+    volumes: [operations-state:/var/lib/aisec/operations]
+    networks: [control]
+    depends_on: { operations: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9302/healthz').raise_for_status()"]
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0          # D-07
@@ -184,6 +225,7 @@ services:
       TICKETS_STATE_DIR: /var/lib/aisec/tickets
       DOCUMENTS_STATE_DIR: /var/lib/aisec/documents
       DOCUMENTS_URL: http://documents:9201/mcp
+      OPERATIONS_URL: http://operations:9301/mcp
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
     volumes: &gateway-volumes
       - gateway-state:/var/lib/aisec/gateway
@@ -194,6 +236,7 @@ services:
       backend: { aliases: [gateway] }
       state: {}
       documents-backend: { aliases: [document-gateway] }
+      operations-backend: { aliases: [operations-gateway] }
     depends_on:
       keycloak: { condition: service_healthy }
       tickets: { condition: service_healthy }
@@ -220,6 +263,7 @@ services:
       policy: {}
       state: {}
       documents-backend: { aliases: [document-gateway] }
+      operations-backend: { aliases: [operations-gateway] }
     depends_on:                  # after gateway-a: gateway-a creates the shared signing key
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -243,6 +287,7 @@ services:
       policy: {}
       state: {}
       documents-backend: { aliases: [document-gateway] }
+      operations-backend: { aliases: [operations-gateway] }
     depends_on:
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -264,6 +309,8 @@ services:
       LAB_CONTROL_TOKEN_TICKETS: ${LAB_CONTROL_TOKEN_TICKETS:?set LAB_CONTROL_TOKEN_TICKETS}
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
       LAB_CONTROL_TOKEN_DOCUMENTS: ${LAB_CONTROL_TOKEN_DOCUMENTS:?set LAB_CONTROL_TOKEN_DOCUMENTS}
+      LAB_CONTROL_TOKEN_OPERATIONS: ${LAB_CONTROL_TOKEN_OPERATIONS:?set LAB_CONTROL_TOKEN_OPERATIONS}
+      OPERATIONS_CONTROL_URL: http://operations-control:9302
       DOCUMENTS_CONTROL_URL: http://documents-control:9202
       LAB_CREDENTIALS_FILE: /run/lab/synthetic_users.yaml
       VAR_DIR: /var/lib/aisec/runner
@@ -278,3 +325,4 @@ services:
       gateway-c: { condition: service_healthy }
       tickets-control: { condition: service_healthy }
       documents-control: { condition: service_healthy }
+      operations-control: { condition: service_healthy }

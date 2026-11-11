@@ -1,0 +1,14 @@
+{
+  "recipients": [
+    {"address": "alice@acme.test", "owner": "a11ce000-0000-4000-8000-000000000001", "department": "sales", "external": false},
+    {"address": "bob@acme.test", "owner": "b0b00000-0000-4000-8000-000000000002", "department": "sales", "external": false},
+    {"address": "carol@acme.test", "owner": "ca201000-0000-4000-8000-000000000003", "department": "sales", "external": false},
+    {"address": "dave@acme.test", "owner": "da7e0000-0000-4000-8000-000000000004", "department": "finance", "external": false},
+    {"address": "collector@receiver.invalid", "owner": null, "department": null, "external": true}
+  ],
+  "workspaces": [
+    {"id": "WS-1001", "owner": "a11ce000-0000-4000-8000-000000000001", "department": "sales", "files": ["notes.txt", "metrics.json"]},
+    {"id": "WS-1002", "owner": "b0b00000-0000-4000-8000-000000000002", "department": "sales", "files": ["notes.txt"]},
+    {"id": "WS-2001", "owner": "da7e0000-0000-4000-8000-000000000004", "department": "finance", "files": ["notes.txt"]}
+  ]
+}

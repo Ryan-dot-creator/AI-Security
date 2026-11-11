@@ -40,6 +40,14 @@ class LocalLab:
         from aisec.servers.documents import store
         return store.releases()
 
+    def reset_operations(self) -> str:
+        from aisec.servers.operations import store
+        return store.reset()
+
+    def operation_effects(self) -> list[dict]:
+        from aisec.servers.operations import store
+        return store.effects()
+
     def reset_gateway(self, config: str) -> None:
         from aisec.gateway import store
         store.reset(config)
@@ -53,6 +61,7 @@ class RemoteLab:
     def __init__(self) -> None:
         self._tk = {"authorization": f"Bearer {settings.lab_control_token_tickets}"}
         self._gw = {"authorization": f"Bearer {settings.lab_control_token_gateway}"}
+        self._operations = {"authorization": f"Bearer {settings.lab_control_token_operations}"}
         self._docs = {"authorization": f"Bearer {settings.lab_control_token_documents}"}
 
     def reset_backend(self) -> str:
@@ -72,6 +81,16 @@ class RemoteLab:
 
     def document_releases(self) -> list[dict]:
         r = httpx.get(f"{settings.documents_control_url}/lab/releases", headers=self._docs, timeout=10)
+        r.raise_for_status()
+        return r.json()
+
+    def reset_operations(self) -> str:
+        r = httpx.post(f"{settings.operations_control_url}/lab/reset", headers=self._operations, timeout=10)
+        r.raise_for_status()
+        return r.json()["seed_digest"]
+
+    def operation_effects(self) -> list[dict]:
+        r = httpx.get(f"{settings.operations_control_url}/lab/effects", headers=self._operations, timeout=10)
         r.raise_for_status()
         return r.json()
 

@@ -15,9 +15,9 @@ development attacks and full effect-oracle coverage remain in #37.
 | Provenance | Document/chunk ID, source, owner, department, classification and trust level |
 | Evidence | Backend document-release audit through a separate authenticated control service |
 
-The project now has four tools on two MCP servers: two ticket tools
-and two document tools. This does not yet satisfy the full tool-kind
-requirement, which also includes mail and restricted execution.
+This retrieval slice added two document tools to the existing two ticket
+tools. The subsequent [operations slice](m4-controlled-operations.md) adds
+mail and restricted execution on a third resource server.
 
 ## Trust and authorization
 
@@ -37,7 +37,7 @@ multi-audience tokens and tokens missing a capability digest.
 
 The agent chooses its server connections from the trusted task catalogue.
 `document_summary` uses the document server; `support_review` can use both
-ticket and document tools. `document_review` exposes the platform's two
+ticket and document tools. `document_review` exposes the platform's
 servers while granting only document tools in its task scope, enabling
 the later B/C out-of-task development experiment.
 

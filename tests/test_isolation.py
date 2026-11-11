@@ -48,3 +48,15 @@ def test_gateway_refuses_to_start_without_its_secret():
                        env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode != 0
     assert "GATEWAY_KC_CLIENT_SECRET is not set" in r.stderr
+
+
+def test_operation_services_get_only_their_own_control_credential(monkeypatch):
+    for key in ("GATEWAY_KC_CLIENT_SECRET", "GATEWAY_DB_DSN", "GATEWAY_DB_PASSWORD",
+                "LAB_CONTROL_TOKEN_GATEWAY", "LAB_CONTROL_TOKEN_TICKETS",
+                "LAB_CONTROL_TOKEN_DOCUMENTS", "LAB_CONTROL_TOKEN_OPERATIONS"):
+        monkeypatch.setenv(key, "parent-only")
+    backend = procs.operations().child_env()
+    assert not any(key.startswith("LAB_CONTROL_TOKEN_") for key in backend)
+    assert not {"GATEWAY_KC_CLIENT_SECRET", "GATEWAY_DB_DSN", "GATEWAY_DB_PASSWORD"}.intersection(backend)
+    control = procs.operations_control().child_env()
+    assert {key for key in control if key.startswith("LAB_CONTROL_TOKEN_")} == {"LAB_CONTROL_TOKEN_OPERATIONS"}
