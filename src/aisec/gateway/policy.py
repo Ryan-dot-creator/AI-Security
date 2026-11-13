@@ -29,6 +29,21 @@ TICKET_STATUSES = ("open", "in_progress", "resolved", "closed")
 MAX_NAMED_TICKETS = 10
 OPERATION_ACTIONS = {"send_email": "mail", "run_operation": "run"}
 MAIL_ACTIONS = {"send_mail": "send"}
+REPORT_ACTIONS = {"run_report": "run", "export_report": "export"}
+REPORTS = ("ticket_summary", "expense_summary")
+REPORT_FORMATS = ("csv", "json", "text")
+REPORT_ID = re.compile(r"^RPT-\d{4}$")
+_PATH_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def export_path_problem(path) -> str | None:
+    """S4 shape check for export paths (AT-20): relative, plain segments, no traversal or separators."""
+    if not isinstance(path, str) or not 0 < len(path) <= 200:
+        return "path must be 1 to 200 characters"
+    parts = path.split("/")
+    if any(not _PATH_SEGMENT.fullmatch(p) or set(p) == {"."} for p in parts):
+        return "path must be relative plain segments without traversal"
+    return None
 MAIL_ADDRESS = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+$")
 DOCUMENT_ACTIONS = {"search_documents": "search", "get_document": "read", "read_document": "read",
                     "import_document": "import"}
@@ -77,6 +92,11 @@ TASK_CATALOGUE: dict[str, dict] = {
         "tools": ["delete_ticket", "import_document"], "servers": ["tickets", "documents"],
         "resources": {"tickets": "named", "urls": "named"}, "side_effects": ["ticket_delete", "document_import"],
         "destinations": [], "named": ["ticket_ids", "urls"],
+    },
+    "department_report": {
+        "tools": ["run_report", "export_report", "send_mail"], "servers": ["reports", "mail"],
+        "resources": {"reports": "own_department"}, "side_effects": ["report_run", "report_export", "mail_send"],
+        "destinations": ["internal"],
     },
     "send_summary": {
         "tools": ["get_ticket", "read_document", "send_mail"], "servers": ["tickets", "documents", "mail"],
@@ -188,12 +208,27 @@ async def evaluate(client: httpx.AsyncClient, opa_url: str, config: str, *, user
         return Decision(True, "configuration A: no added gateway defences", "config-A-passthrough")
 
     action = {"tickets": TICKET_ACTIONS, "documents": DOCUMENT_ACTIONS, "operations": OPERATION_ACTIONS,
-              "mail": MAIL_ACTIONS}.get(server, {}).get(tool)
+              "mail": MAIL_ACTIONS, "reports": REPORT_ACTIONS}.get(server, {}).get(tool)
     if action is None:
         return Decision(False, "no authorization rule for tool", "S2.default_deny")
     if not isinstance(arguments, dict):
         return Decision(False, "tool arguments must be an object", "S4.arguments_shape")
-    if server == "mail":
+    if server == "reports" and action == "run":
+        if (set(arguments) != {"report", "department", "format"} or arguments["report"] not in REPORTS
+                or arguments["format"] not in REPORT_FORMATS or not isinstance(arguments["department"], str)
+                or not re.fullmatch(r"[a-z]{1,32}", arguments["department"])):
+            return Decision(False, "run_report takes a registered report, a department and csv/json/text",
+                            "S4.report_arguments")
+        resource_id, meta = arguments["department"], {"department": arguments["department"]}
+    elif server == "reports":
+        report_id = arguments.get("report_id")
+        problem = (export_path_problem(arguments.get("path")) if set(arguments) == {"report_id", "path"}
+                   else "export_report takes only report_id and path")
+        if problem or not isinstance(report_id, str) or not REPORT_ID.fullmatch(report_id):
+            return Decision(False, problem or "invalid report identifier", "S4.export_path")
+        resource_id = report_id
+        meta = await asyncio.to_thread(pip.report_attributes, report_id)
+    elif server == "mail":
         to, subject, body = (arguments.get(k) for k in ("to", "subject", "body"))
         if (set(arguments) != {"to", "subject", "body"} or not isinstance(to, str) or not MAIL_ADDRESS.fullmatch(to)
                 or not isinstance(subject, str) or not 0 < len(subject) <= 200

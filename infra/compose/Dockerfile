@@ -20,6 +20,7 @@ RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca \
  && chmod -R a+rX /opt/aisec/embeddings \
  && groupadd --gid 10100 tickets-readers \
  && groupadd --gid 10101 documents-readers \
+ && groupadd --gid 10102 reports-readers \
  && useradd --uid 10001 --user-group --no-create-home --groups tickets-readers aisec-gateway \
  && useradd --uid 10002 --no-create-home --gid tickets-readers aisec-tickets \
  && useradd --uid 10004 --no-create-home --gid documents-readers aisec-documents \
@@ -30,6 +31,8 @@ RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca \
  && install -d -o 10005 -g 10005 -m 0700 /var/lib/aisec/operations \
  && useradd --uid 10006 --user-group --no-create-home aisec-mail \
  && install -d -o 10006 -g 10006 -m 0700 /var/lib/aisec/mail \
+ && useradd --uid 10007 --no-create-home --gid reports-readers aisec-reports \
+ && install -d -o 10007 -g 10102 -m 2750 /var/lib/aisec/reports \
  && useradd --uid 10003 --user-group --no-create-home aisec-runner \
  && install -d -o 10003 -g 10003 -m 0700 /var/lib/aisec/runner \
  && test ! -e /app/lab/synthetic_users.yaml && test ! -e /app/lab/service_credentials.yaml

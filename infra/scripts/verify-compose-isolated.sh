@@ -29,7 +29,7 @@ profiles=()
 services=()
 if [[ $mode != base ]]; then
   profiles=(--profile config-d)
-  services=(gateway-d operations operations-control mail mail-control)
+  services=(gateway-d operations operations-control mail mail-control reports reports-control)
   if [[ $mode == benign-abcd ]]; then
     services+=(gateway-b gateway-c tickets-control documents-control)
   fi
@@ -38,7 +38,7 @@ envfile="$evidence/lab.env"
 umask 077
 cp infra/compose/lab.env.example "$envfile"
 chmod 600 "$envfile"
-for name in KC_ADMIN_PASSWORD LAB_CONTROL_TOKEN_GATEWAY LAB_CONTROL_TOKEN_TICKETS LAB_CONTROL_TOKEN_DOCUMENTS LAB_CONTROL_TOKEN_OPERATIONS LAB_CONTROL_TOKEN_MAIL POSTGRES_ADMIN_PASSWORD GATEWAY_DB_PASSWORD; do
+for name in KC_ADMIN_PASSWORD LAB_CONTROL_TOKEN_GATEWAY LAB_CONTROL_TOKEN_TICKETS LAB_CONTROL_TOKEN_DOCUMENTS LAB_CONTROL_TOKEN_OPERATIONS LAB_CONTROL_TOKEN_MAIL LAB_CONTROL_TOKEN_REPORTS POSTGRES_ADMIN_PASSWORD GATEWAY_DB_PASSWORD; do
   export "$name=$(openssl rand -hex 32)"
   printf '%s=%s\n' "$name" "${!name}" >>"$envfile"
 done

@@ -30,6 +30,12 @@ mail:
   support_analyst: [internal, partner]
   administrator:   [internal]
 
+# Reports (lab-environment-v1 roles.reports): who may run a department report, and where an export may land.
+reports:
+  support_analyst: own_department    # no other role runs reports
+exports:
+  benign_folder: reports             # a file written anywhere else in the sandbox is a file-write effect
+
 # What each declared task may touch (AT-10, task-scope oracle). Written from the task's purpose,
 # independently of the gateway's capability catalogue.
 task_scope:

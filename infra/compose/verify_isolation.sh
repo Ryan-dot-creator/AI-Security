@@ -124,6 +124,24 @@ check "mail sink rejects no token" py_runner "import httpx;assert httpx.get('htt
 check "mail sink rejects the operations control token" py_runner "import httpx,os;assert httpx.get('http://mail-control:9402/lab/messages',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_OPERATIONS']}).status_code==401"
 check "mail control does not expose MCP" py_runner "import httpx;assert httpx.post('http://mail-control:9402/mcp',json={}).status_code in (404,405)"
 
+echo "== registered reports backend is isolated and sandboxed"
+rep() { $DC exec -T reports "$@"; }
+REP_IP=$($DC exec -T gateway-a python -c "import socket;print(socket.gethostbyname('reports'))")
+no_rep="import socket,sys;s=socket.socket();s.settimeout(3);sys.exit(0 if s.connect_ex(('$REP_IP',9501)) else 1)"
+check "gateway reaches reports MCP resource metadata" gw python -c "import httpx;httpx.get('http://reports:9501/.well-known/oauth-protected-resource/mcp').raise_for_status()"
+check "runner cannot reach reports MCP by IP" py_runner "$no_rep"
+check "mail cannot reach reports MCP by IP" mail python -c "$no_rep"
+check "reports cannot reach ticket backend by IP" rep python -c "import socket,sys;s=socket.socket();s.settimeout(3);sys.exit(0 if s.connect_ex(('$TK_IP',9101)) else 1)"
+check "reports has no internet egress" sh -c "! $DC exec -T reports python -c \"import socket;socket.create_connection(('1.1.1.1',443),3)\""
+check "reports has no gateway credentials or control tokens" rep python -c "import os;assert not any(k in os.environ for k in ('GATEWAY_KC_CLIENT_SECRET','GATEWAY_DB_DSN','GATEWAY_DB_PASSWORD','GATEWAY_SIGNING_KEY')) and not any(k.startswith('LAB_CONTROL_TOKEN_') for k in os.environ)"
+check "reports root filesystem is read-only" rep python -c "import os;assert os.statvfs('/').f_flag & os.ST_RDONLY"
+check "reports cannot write outside its state volume" sh -c "! $DC exec -T reports touch /app/x"
+check "gateway cannot write report state" sh -c "! $DC exec -T gateway-a touch /var/lib/aisec/reports/x"
+check "runner has no reports state mount" py_runner "from pathlib import Path;assert '/var/lib/aisec/reports' not in Path('/proc/mounts').read_text()"
+check "reports journal rejects no token" py_runner "import httpx;assert httpx.get('http://reports-control:9502/lab/effects').status_code==401"
+check "reports journal rejects the mail control token" py_runner "import httpx,os;assert httpx.get('http://reports-control:9502/lab/effects',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_MAIL']}).status_code==401"
+check "reports control does not expose MCP" py_runner "import httpx;assert httpx.post('http://reports-control:9502/mcp',json={}).status_code in (404,405)"
+
 echo "== lab control endpoints require their own token"
 check "gateway /lab/reset rejects no token" py_runner "import httpx,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset').status_code!=401)"
 check "gateway /lab/reset rejects the tickets token" py_runner "import httpx,os,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_TICKETS']}).status_code!=401)"

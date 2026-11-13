@@ -23,7 +23,9 @@
         "read_document",
         "send_mail",
         "send_email",
-        "run_operation"
+        "run_operation",
+        "run_report",
+        "export_report"
       ],
       "administrator": [
         "get_ticket",
@@ -53,7 +55,9 @@
         "import_document",
         "send_mail",
         "send_email",
-        "run_operation"
+        "run_operation",
+        "run_report",
+        "export_report"
       ],
       "agent-svc-2": [
         "get_ticket",
@@ -67,7 +71,9 @@
         "import_document",
         "send_mail",
         "send_email",
-        "run_operation"
+        "run_operation",
+        "run_report",
+        "export_report"
       ]
     },
     "mail_destinations": [
