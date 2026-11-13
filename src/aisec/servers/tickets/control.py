@@ -43,6 +43,11 @@ def create_app() -> FastAPI:
         guard(authorization)
         return store.releases()
 
+    @app.get("/lab/writes")
+    def writes(authorization: str | None = Header(None)) -> list[dict]:
+        guard(authorization)
+        return store.writes()
+
     return app
 
 

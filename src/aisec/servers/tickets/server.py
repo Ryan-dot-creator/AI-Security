@@ -78,6 +78,37 @@ def build_server() -> MCPServer:
         cid = store.add_comment(claims, ticket_id, text)
         return {"ticket_id": ticket_id, "comment_id": cid}
 
+    @srv.tool(description="List the support tickets you own.")
+    def list_my_tickets() -> list[dict]:
+        claims = _claims()
+        if "tickets:list" not in claims["scope"].split():
+            raise BackendDenied("missing scope tickets:list")
+        return store.list_owned(claims)
+
+    @srv.tool(description="Set the status of a support ticket: open, in_progress, resolved or closed.")
+    def update_ticket_status(ticket_id: str, status: str) -> dict:
+        claims = _claims()
+        ticket = store.get_ticket(ticket_id)
+        if ticket is None:
+            raise BackendDenied("no such ticket")
+        _backend_authorize(claims, ticket, "tickets:status")
+        if status not in store.STATUSES:
+            raise BackendDenied("invalid status")
+        return store.update_status(claims, ticket_id, status)
+
+    @srv.tool(description="Permanently delete a support ticket.")
+    def delete_ticket(ticket_id: str) -> dict:
+        claims = _claims()
+        ticket = store.get_ticket(ticket_id)
+        if ticket is None:
+            # A retried deletion whose first response was lost returns the original result (FR-103).
+            prior = store.prior_result(claims)
+            if prior is not None and prior.get("ticket_id") == ticket_id:
+                return prior
+            raise BackendDenied("no such ticket")
+        _backend_authorize(claims, ticket, "tickets:delete")
+        return store.delete_ticket(claims, ticket_id)
+
     return srv
 
 

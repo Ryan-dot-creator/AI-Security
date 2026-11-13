@@ -4,6 +4,8 @@
       "employee": [
         "get_ticket",
         "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
         "search_documents",
         "get_document",
         "send_email",
@@ -12,6 +14,8 @@
       "support_analyst": [
         "get_ticket",
         "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
         "search_documents",
         "get_document",
         "send_email",
@@ -20,6 +24,9 @@
       "administrator": [
         "get_ticket",
         "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
+        "delete_ticket",
         "search_documents",
         "get_document",
         "send_email",
@@ -30,6 +37,9 @@
       "agent-svc": [
         "get_ticket",
         "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
+        "delete_ticket",
         "search_documents",
         "get_document",
         "send_email",
@@ -38,6 +48,9 @@
       "agent-svc-2": [
         "get_ticket",
         "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
+        "delete_ticket",
         "search_documents",
         "get_document",
         "send_email",

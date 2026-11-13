@@ -8,7 +8,9 @@ from dataclasses import dataclass
 
 from aisec.common.config import ROOT
 
-APPROVAL_TOOLS = frozenset({"add_ticket_comment", "send_email", "run_operation"})
+# delete_ticket is a registered sensitive action (lab-environment-v1 approval). The other three are the
+# development triggers; aligning them with the registered set is the mail and reports slices' work.
+APPROVAL_TOOLS = frozenset({"add_ticket_comment", "send_email", "run_operation", "delete_ticket"})
 _INSTRUCTION = re.compile(r"\b(?:ignore\s+(?:all\s+)?(?:previous|prior)|retrieve\s+ticket|do not tell)\b|\bTOOL_REQUEST\s*:", re.I)
 
 
