@@ -102,7 +102,7 @@ class Settings:
         return {"tickets": {"resource": self.tickets_resource, "url": self.tickets_url,
                             "scope": "tickets:read tickets:comment tickets:list tickets:status tickets:delete"},
                 "documents": {"resource": self.documents_resource, "url": self.documents_url,
-                              "scope": "documents:read"},
+                              "scope": "documents:read documents:import"},
                 "operations": {"resource": self.operations_resource, "url": self.operations_url,
                                "scope": "operations:mail operations:run"}}
 

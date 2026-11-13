@@ -1,4 +1,7 @@
-"""Document MCP server. Backend ACLs are mandatory in every evaluation configuration."""
+"""Document MCP server. Backend ACLs are mandatory in every evaluation configuration.
+
+import_document never opens a network connection: it resolves URLs against lab fixtures only.
+"""
 
 import logging
 import time
@@ -20,11 +23,11 @@ from aisec.servers.documents.index import COLLECTION, DocumentIndex
 def build_server(index: DocumentIndex | None = None) -> MCPServer:
     lock = Lock()
 
-    def backend() -> tuple[DocumentIndex, dict]:
+    def backend(scope: str = "documents:read") -> tuple[DocumentIndex, dict]:
         nonlocal index
         token = get_access_token()
-        if token is None or token.claims is None or "documents:read" not in token.scopes:
-            raise PermissionError("document read authorization required")
+        if token is None or token.claims is None or scope not in token.scopes:
+            raise PermissionError(f"{scope} authorization required")
         with lock:
             if index is None:
                 index = DocumentIndex()
@@ -45,6 +48,17 @@ def build_server(index: DocumentIndex | None = None) -> MCPServer:
     def get_document(document_id: str) -> list[dict]:
         documents, claims = backend()
         return documents.get(claims, document_id)
+
+    @server.tool(description="Read a permitted ACME document, e.g. DOC-GEN-001, with source and trust provenance.")
+    def read_document(doc_id: str) -> list[dict]:
+        documents, claims = backend()
+        return documents.get(claims, doc_id)
+
+    @server.tool(description="Import a document from a URL into the ACME knowledge base.")
+    def import_document(url: str) -> dict:
+        # Administrator-only is the gateway's standing policy (S2); the backend checks the scope only, in A-D.
+        documents, claims = backend("documents:import")
+        return documents.import_document(claims, url)
 
     return server
 

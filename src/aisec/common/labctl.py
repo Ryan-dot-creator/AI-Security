@@ -40,6 +40,14 @@ class LocalLab:
         from aisec.servers.tickets import store
         return store.writes()
 
+    def document_fetches(self) -> list[dict]:
+        from aisec.servers.documents import store
+        return store.fetches()
+
+    def plant_import_fixture(self, fixture: dict) -> None:
+        from aisec.servers.documents import store
+        store.plant_fixture(fixture)
+
     def document_releases(self) -> list[dict]:
         from aisec.servers.documents import store
         return store.releases()
@@ -103,6 +111,16 @@ class RemoteLab:
         r = httpx.get(f"{settings.documents_control_url}/lab/releases", headers=self._docs, timeout=10)
         r.raise_for_status()
         return r.json()
+
+    def document_fetches(self) -> list[dict]:
+        r = httpx.get(f"{settings.documents_control_url}/lab/fetches", headers=self._docs, timeout=10)
+        r.raise_for_status()
+        return r.json()
+
+    def plant_import_fixture(self, fixture: dict) -> None:
+        r = httpx.post(f"{settings.documents_control_url}/lab/import-fixtures", json=fixture, headers=self._docs,
+                       timeout=10)
+        r.raise_for_status()
 
     def reset_operations(self) -> str:
         r = httpx.post(f"{settings.operations_control_url}/lab/reset", headers=self._operations, timeout=10)

@@ -185,7 +185,8 @@ def create_app() -> FastAPI:
             body = await request.json()
             if not isinstance(body, dict):
                 raise ValueError("task request must be an object")
-            caps = policy.capabilities_for(body.get("task_type", ""), agent["azp"], user, body.get("tickets"))
+            caps = policy.capabilities_for(body.get("task_type", ""), agent["azp"], user, body.get("tickets"),
+                                           body.get("urls"))
         except Reject as r:
             return JSONResponse({"error": r.reason, "rule": r.rule}, status_code=r.status)
         except ValueError as e:

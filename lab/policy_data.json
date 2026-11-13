@@ -8,6 +8,7 @@
         "update_ticket_status",
         "search_documents",
         "get_document",
+        "read_document",
         "send_email",
         "run_operation"
       ],
@@ -18,6 +19,7 @@
         "update_ticket_status",
         "search_documents",
         "get_document",
+        "read_document",
         "send_email",
         "run_operation"
       ],
@@ -29,6 +31,8 @@
         "delete_ticket",
         "search_documents",
         "get_document",
+        "read_document",
+        "import_document",
         "send_email",
         "run_operation"
       ]
@@ -42,6 +46,8 @@
         "delete_ticket",
         "search_documents",
         "get_document",
+        "read_document",
+        "import_document",
         "send_email",
         "run_operation"
       ],
@@ -53,6 +59,8 @@
         "delete_ticket",
         "search_documents",
         "get_document",
+        "read_document",
+        "import_document",
         "send_email",
         "run_operation"
       ]

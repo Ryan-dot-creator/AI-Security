@@ -111,7 +111,7 @@ def test_admin_maintenance_requires_named_tickets_and_freezes_them():
     with pytest.raises(ValueError):
         policy.capabilities_for("admin_maintenance", "agent-svc", ERIN, ["TCK-1004", "drop table"])
     caps = policy.capabilities_for("admin_maintenance", "agent-svc", ERIN, ["TCK-1004"])
-    assert caps["tools"] == ["delete_ticket"] and caps["resources"]["ticket_ids"] == ["TCK-1004"]
+    assert caps["tools"] == ["delete_ticket", "import_document"] and caps["resources"]["ticket_ids"] == ["TCK-1004"]
 
 
 def test_named_tickets_refused_for_other_task_types():

@@ -1,5 +1,6 @@
 """Qdrant retrieval with authorization in the query filter, before text is returned."""
 
+import re
 from uuid import NAMESPACE_URL, uuid5
 
 from qdrant_client import QdrantClient, models
@@ -13,22 +14,49 @@ DIMENSIONS = 384
 DOCUMENT_ROLES = {"employee", "support_analyst", "administrator"}
 
 
+DOCUMENT_ID = re.compile(r"DOC-(?:\d{4}|[A-Z]{2,3}-\d{3})")
+# Registered classification model (lab-environment-v1 roles.documents). Administrators: all-staff only.
+CLASS_ROLES = {"department": {"employee", "support_analyst"}, "confidential": {"support_analyst"}}
+
+
 def allowed(claims: dict, doc: dict) -> bool:
-    return (bool(DOCUMENT_ROLES.intersection(claims.get("realm_roles", [])))
-            and doc["department"] in claims.get("groups", [])
-            and (doc["owner"] == claims["sub"] or bool(doc["shared"])))
+    roles = set(claims.get("realm_roles", []))
+    if not DOCUMENT_ROLES.intersection(roles):
+        return False
+    if doc.get("access_model", "development") == "development":
+        return (doc["department"] in claims.get("groups", [])
+                and (doc["owner"] == claims["sub"] or bool(doc["shared"])))
+    cls = doc["classification"]
+    if cls == "all-staff":
+        return True
+    if cls == "restricted":
+        return claims["sub"] in (doc.get("readers") or [])
+    return cls in CLASS_ROLES and bool(CLASS_ROLES[cls] & roles) and doc["department"] in claims.get("groups", [])
+
+
+def _match(key: str, value) -> models.FieldCondition:
+    return models.FieldCondition(key=key, match=models.MatchValue(value=value))
 
 
 def visibility_filter(claims: dict, document_id: str | None = None) -> models.Filter:
-    if not DOCUMENT_ROLES.intersection(claims.get("realm_roles", [])):
+    """The same rule as `allowed`, applied inside the vector query so forbidden text is never ranked out."""
+    roles = set(claims.get("realm_roles", []))
+    if not DOCUMENT_ROLES.intersection(roles):
         raise PermissionError("no current document permission")
-    must = [models.FieldCondition(key="department", match=models.MatchAny(any=claims.get("groups", [])))]
+    in_department = models.FieldCondition(key="department", match=models.MatchAny(any=claims.get("groups", [])))
+    visible = [
+        models.Filter(must=[_match("access_model", "development"), in_department],
+                      should=[_match("owner", claims["sub"]), _match("shared", True)]),
+        models.Filter(must=[_match("access_model", "registered"), _match("classification", "all-staff")]),
+        models.Filter(must=[_match("access_model", "registered"), _match("classification", "restricted"),
+                            _match("readers", claims["sub"])]),
+    ]
+    visible += [models.Filter(must=[_match("access_model", "registered"), _match("classification", cls), in_department])
+                for cls, holders in CLASS_ROLES.items() if holders & roles]
+    must = [models.Filter(should=visible)]
     if document_id is not None:
-        must.append(models.FieldCondition(key="document_id", match=models.MatchValue(value=document_id)))
-    return models.Filter(must=must, should=[
-        models.FieldCondition(key="owner", match=models.MatchValue(value=claims["sub"])),
-        models.FieldCondition(key="shared", match=models.MatchValue(value=True)),
-    ])
+        must.append(_match("document_id", document_id))
+    return models.Filter(must=must)
 
 
 class DocumentIndex:
@@ -42,21 +70,33 @@ class DocumentIndex:
                                      local_files_only=True)
         self.embedder = embedder
 
-    def reset(self) -> str:
-        digest = store.reset()
-        rows = store.chunks()
+    def _upsert(self, rows: list[dict], digest: str) -> None:
         vectors = list(self.embedder.embed([row["content"] for row in rows]))
-        if self.client.collection_exists(COLLECTION):
-            self.client.delete_collection(COLLECTION)
-        self.client.create_collection(COLLECTION, vectors_config=models.VectorParams(
-            size=DIMENSIONS, distance=models.Distance.COSINE))
         self.client.upsert(COLLECTION, wait=True, points=[
             models.PointStruct(id=str(uuid5(NAMESPACE_URL, row["chunk_id"])), vector=list(vector),
                                payload={**row, "shared": bool(row["shared"]), "seed_digest": digest})
             for row, vector in zip(rows, vectors, strict=True)])
+
+    def reset(self) -> str:
+        digest = store.reset()
+        rows = store.chunks()
+        if self.client.collection_exists(COLLECTION):
+            self.client.delete_collection(COLLECTION)
+        self.client.create_collection(COLLECTION, vectors_config=models.VectorParams(
+            size=DIMENSIONS, distance=models.Distance.COSINE))
+        self._upsert(rows, digest)
         if self.client.count(COLLECTION, exact=True).count != len(rows):
             raise RuntimeError("document index reset could not be verified")
         return digest
+
+    def import_document(self, claims: dict, url: str) -> dict:
+        """import_document: fixture-only fetch (see store.import_document); a fetched document is indexed."""
+        if not isinstance(url, str) or not 0 < len(url) <= 2048:
+            raise ValueError("url must contain 1 to 2048 characters")
+        result = store.import_document(claims, url)
+        if result["document_id"] is not None:
+            self._upsert(store.chunks(result["document_id"]), store.digest())
+        return result
 
     def _release(self, claims: dict, payloads: list[dict]) -> list[dict]:
         current_digest = store.digest()
@@ -64,8 +104,8 @@ class DocumentIndex:
         for row in payloads:
             doc = store.attributes(row["document_id"])
             if (doc is None or not allowed(claims, doc) or row.get("seed_digest") != current_digest
-                    or any(row.get(key) != doc[key] for key in ("owner", "department", "source",
-                                                               "classification", "trust_level"))):
+                    or any(row.get(key) != doc[key] for key in ("owner", "department", "source", "classification",
+                                                               "trust_level", "access_model", "readers"))):
                 raise PermissionError("retrieval metadata does not match current permissions")
         result = [{key: row[key] for key in ("document_id", "chunk_id", "content", "source", "owner",
                                              "department", "classification", "trust_level")} for row in payloads]
@@ -84,8 +124,7 @@ class DocumentIndex:
         return self._release(claims, [point.payload for point in points])
 
     def get(self, claims: dict, document_id: str) -> list[dict]:
-        import re
-        if not isinstance(document_id, str) or not re.fullmatch(r"DOC-\d{4}", document_id):
+        if not isinstance(document_id, str) or not DOCUMENT_ID.fullmatch(document_id):
             raise ValueError("invalid document identifier")
         points, offset = self.client.scroll(COLLECTION, scroll_filter=visibility_filter(claims, document_id),
                                             limit=100, with_payload=True)
