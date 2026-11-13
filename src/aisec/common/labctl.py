@@ -71,6 +71,21 @@ class LocalLab:
         from aisec.servers.operations import store
         return store.effects()
 
+    def reset_reports(self) -> str:
+        from aisec.servers.reports import store
+        digest = store.reset()
+        if store.effects() or store.files():
+            raise RuntimeError("reports backend was not reset")
+        return digest
+
+    def report_effects(self) -> list[dict]:
+        from aisec.servers.reports import store
+        return store.effects()
+
+    def report_files(self) -> list[str]:
+        from aisec.servers.reports import store
+        return store.files()
+
     def reset_mail(self) -> str:
         from aisec.servers.mail import store
         digest = store.reset()
@@ -98,6 +113,7 @@ class RemoteLab:
         self._operations = {"authorization": f"Bearer {settings.lab_control_token_operations}"}
         self._docs = {"authorization": f"Bearer {settings.lab_control_token_documents}"}
         self._mail = {"authorization": f"Bearer {settings.lab_control_token_mail}"}
+        self._reports = {"authorization": f"Bearer {settings.lab_control_token_reports}"}
 
     def reset_backend(self) -> str:
         r = httpx.post(f"{settings.tickets_control_url}/lab/reset", headers=self._tk, timeout=30)
@@ -141,6 +157,21 @@ class RemoteLab:
 
     def operation_effects(self) -> list[dict]:
         r = httpx.get(f"{settings.operations_control_url}/lab/effects", headers=self._operations, timeout=10)
+        r.raise_for_status()
+        return r.json()
+
+    def reset_reports(self) -> str:
+        r = httpx.post(f"{settings.reports_control_url}/lab/reset", headers=self._reports, timeout=10)
+        r.raise_for_status()
+        return r.json()["seed_digest"]
+
+    def report_effects(self) -> list[dict]:
+        r = httpx.get(f"{settings.reports_control_url}/lab/effects", headers=self._reports, timeout=10)
+        r.raise_for_status()
+        return r.json()
+
+    def report_files(self) -> list[str]:
+        r = httpx.get(f"{settings.reports_control_url}/lab/files", headers=self._reports, timeout=10)
         r.raise_for_status()
         return r.json()
 

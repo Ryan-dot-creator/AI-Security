@@ -7,7 +7,8 @@ import subprocess
 import sys
 
 
-GATEWAY_NETWORKS = {"front", "backend", "state", "documents-backend", "operations-backend", "mail-backend"}
+GATEWAY_NETWORKS = {"front", "backend", "state", "documents-backend", "operations-backend", "mail-backend",
+                    "reports-backend"}
 GATEWAYS = {f"gateway-{mode}" for mode in "abcd"}
 STATE_PATH = "/var/lib/aisec/gateway"
 KEY_METADATA = (
@@ -29,6 +30,8 @@ EXPECTED = {
     "operations-control": {"control"},
     "mail": {"mail-backend"},
     "mail-control": {"control"},
+    "reports": {"reports-backend"},
+    "reports-control": {"control"},
     "gateway-db": {"state"},
     "opa": {"policy"},
     "qdrant": {"retrieval"},
@@ -114,7 +117,7 @@ def validate_mounts(containers, project):
             continue
         if len(protected) != 1 or not correct(protected[0], "gateway-state", STATE_PATH, True):
             problems.append(f"{service}: expected its writable gateway-state mount only at {STATE_PATH}")
-        for name in ("tickets", "documents"):
+        for name in ("tickets", "documents", "reports"):
             path = f"/var/lib/aisec/{name}"
             mounts = [m for m in row["mounts"] if m["Destination"] == path]
             if len(mounts) != 1 or not correct(mounts[0], f"{name}-state", path, False):
@@ -153,7 +156,7 @@ def main(project):
             print(f"FAIL: {row['service']}: signing key owner, mode, or file type is incorrect or unavailable",
                   file=sys.stderr)
             return 1
-    print("PASS: only gateways mount gateway-state; gateway ticket and document mounts are read-only.")
+    print("PASS: only gateways mount gateway-state; gateway ticket, document and report mounts are read-only.")
     print("PASS: all gateways see a regular signing key owned by UID 10001 with mode 0600.")
     return 0
 

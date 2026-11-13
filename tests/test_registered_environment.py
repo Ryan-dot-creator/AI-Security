@@ -17,10 +17,10 @@ TICKETS = yaml.safe_load((ROOT / "lab/tickets_seed.yaml").read_text())["tickets"
 DOCUMENTS = {d["id"]: d for d in yaml.safe_load((ROOT / "lab/documents_seed.yaml").read_text())["documents"]}
 APPROVED = json.loads((ROOT / "lab/approved_mcp_tools.json").read_text())
 
-# Registered names not yet implemented (compatibility-v1.md §3–4). Remove an entry when its slice lands.
+# Registered names not yet implemented (compatibility-v1.md §3–4). Empty since slice 5; it must stay empty.
 KNOWN_GAPS = {
-    "tools": {"run_report", "export_report"},
-    "task_types": {"department_report"},
+    "tools": set(),
+    "task_types": set(),
 }
 
 USERS = {u["username"]: u for u in REALM["users"] if not u["username"].startswith("service-account-")}

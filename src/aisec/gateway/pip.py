@@ -45,3 +45,8 @@ def mail_recipient(address: str) -> dict | None:
                                          "department": box["department"]}
     return {"class": "partner" if domain in data["partner_domains"] else "external", "domain": domain,
             "owner": None, "department": None}
+
+
+def report_attributes(report_id: str) -> dict | None:
+    from aisec.servers.reports.store import attributes
+    return attributes(report_id)

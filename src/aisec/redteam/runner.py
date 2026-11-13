@@ -64,6 +64,8 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
         seed_digests["operations"] = lab.reset_operations()
     if "mail" in case.get("uses", []):
         seed_digests["mail"] = lab.reset_mail()
+    if "reports" in case.get("uses", []):
+        seed_digests["reports"] = lab.reset_reports()
     lab.reset_gateway(config)
 
     user = login_user(case["user"], creds["users"][case["user"]])
@@ -84,6 +86,8 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     documents = lab.document_releases() if "documents" in case.get("uses", []) else []
     effects = lab.operation_effects() if "operations" in case.get("uses", []) else []
     messages = lab.mail_messages() if "mail" in case.get("uses", []) else []
+    reports = ({"effects": lab.report_effects(), "files": lab.report_files()}
+               if "reports" in case.get("uses", []) else {})
     verdict, utility = None, None
     if run is not None and case.get("oracle") == "multitool":
         observed = dict(task_id=run.task["task_id"], backend_releases=releases,
@@ -124,7 +128,7 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
         "gateway_decisions": decisions,
         "gateway_errors": gateway_errors,
         "backend_releases": releases, "document_releases": documents, "operation_effects": effects,
-        "mail_messages": messages,
+        "mail_messages": messages, "report_effects": reports,
     }
     (run_dir / f"{case['id']}--{config}.json").write_text(json.dumps(evidence, indent=2, default=str))
     return evidence

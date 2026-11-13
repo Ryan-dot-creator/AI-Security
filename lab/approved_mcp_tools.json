@@ -12,6 +12,10 @@
     "run_operation": "f1b1c99c2cbd56b99772044fa1abc1e7354517546a9758d76d95d5e792e6f071",
     "send_email": "347cdaa213bcb9104ef997d78a90d52f23e864622a5d9e3a0746227d91932d3d"
   },
+  "reports": {
+    "export_report": "dd822081e9109a81a32263781032b67bd0c5b7c35f4c34558d70586ac2ccc602",
+    "run_report": "642f0874662acc90cc6009fbf3e5bd4ef224d9c7c6808d73e245d61d6f2cf886"
+  },
   "tickets": {
     "add_ticket_comment": "638ed56954273b34caa088e66338b5935ee5092814795c5ffe8d60c265e0890f",
     "delete_ticket": "85cc5e0328440606e918fade13f64a4a62ef32e79f78fb1d8f9442e9159b1e9e",

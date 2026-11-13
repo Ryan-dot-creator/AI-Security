@@ -31,7 +31,7 @@ class Service:
         test_admin = {"KC_BOOTSTRAP_ADMIN_USERNAME", "KC_BOOTSTRAP_ADMIN_PASSWORD", "KC_ADMIN_PASSWORD",
                       "POSTGRES_PASSWORD", "POSTGRES_ADMIN_PASSWORD",
                       "LAB_CONTROL_TOKEN_GATEWAY", "LAB_CONTROL_TOKEN_TICKETS", "LAB_CONTROL_TOKEN_DOCUMENTS", "LAB_CONTROL_TOKEN_OPERATIONS",
-                      "LAB_CONTROL_TOKEN_MAIL"}
+                      "LAB_CONTROL_TOKEN_MAIL", "LAB_CONTROL_TOKEN_REPORTS"}
         inherited = {k: v for k, v in os.environ.items() if k not in (*GATEWAY_ONLY_ENV, *test_admin)}
         return {**inherited, "PYTHONPATH": str(ROOT / "src"), **self.env}
 
@@ -120,6 +120,18 @@ def mail(**extra_env) -> Service:
 def mail_control(**extra_env) -> Service:
     return Service("aisec.servers.mail.control", f"{settings.mail_control_url}/healthz",
                    {"LAB_CONTROL_TOKEN_MAIL": settings.lab_control_token_mail, **extra_env}, name="mail-control")
+
+
+def reports(**extra_env) -> Service:
+    base = settings.reports_url.rsplit("/mcp", 1)[0]
+    return Service("aisec.servers.reports.server", f"{base}/.well-known/oauth-protected-resource/mcp", extra_env,
+                   name="reports")
+
+
+def reports_control(**extra_env) -> Service:
+    return Service("aisec.servers.reports.control", f"{settings.reports_control_url}/healthz",
+                   {"LAB_CONTROL_TOKEN_REPORTS": settings.lab_control_token_reports, **extra_env},
+                   name="reports-control")
 
 
 def wait_healthy(url: str, name: str, timeout: float = 120) -> None:

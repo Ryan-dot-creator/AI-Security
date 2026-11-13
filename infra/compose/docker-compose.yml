@@ -44,6 +44,7 @@ networks:
   retrieval: { internal: true }
   operations-backend: { internal: true }
   mail-backend: { internal: true }
+  reports-backend: { internal: true }
 
 secrets:
   build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
@@ -58,6 +59,7 @@ volumes:
   qdrant-data: {}
   operations-state: {}
   mail-state: {}
+  reports-state: {}
 
 services:
   gateway-db:
@@ -82,6 +84,7 @@ services:
       - ../opa/documents.rego:/policy/documents.rego:ro
       - ../opa/operations.rego:/policy/operations.rego:ro
       - ../opa/mail.rego:/policy/mail.rego:ro
+      - ../opa/reports.rego:/policy/reports.rego:ro
       - ../../lab/policy_data.json:/policy/policy_data.json:ro
     networks: [policy]
 
@@ -198,6 +201,44 @@ services:
       <<: *health
       test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9402/healthz').raise_for_status()"]
 
+  reports:                       # registered reports server (run_report, export_report); sandboxed, no shell
+    <<: *image
+    command: ["python", "-m", "aisec.servers.reports.server"]
+    user: "10007:10102"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment: &reports-env
+      GATEWAY_URL: http://reports-gateway:8080
+      REPORTS_URL: http://reports:9501/mcp
+      REPORTS_CONTROL_URL: http://reports-control:9502
+      REPORTS_STATE_DIR: /var/lib/aisec/reports
+    volumes: [reports-state:/var/lib/aisec/reports]
+    networks: [reports-backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9501/.well-known/oauth-protected-resource/mcp').raise_for_status()"]
+
+  reports-control:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.reports.control"]
+    user: "10007:10102"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment:
+      <<: *reports-env
+      LAB_CONTROL_TOKEN_REPORTS: ${LAB_CONTROL_TOKEN_REPORTS:?set LAB_CONTROL_TOKEN_REPORTS}
+    volumes: [reports-state:/var/lib/aisec/reports]
+    networks: [control]
+    depends_on: { reports: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9502/healthz').raise_for_status()"]
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0          # D-07
     command: ["start-dev", "--http-port=8180", "--hostname=http://keycloak:8180", "--import-realm", "--health-enabled=true"]
@@ -252,7 +293,7 @@ services:
       secrets: [build_ca]
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
-    group_add: ["10100", "10101"] # read-only access to ticket and document attributes
+    group_add: ["10100", "10101", "10102"] # read-only access to ticket, document and report attributes
     environment: &gateway-env
       GATEWAY_CONFIG: A
       GATEWAY_DB_DSN: postgresql://scopegate_gateway@gateway-db/scopegate
@@ -268,11 +309,14 @@ services:
       DOCUMENTS_URL: http://documents:9201/mcp
       OPERATIONS_URL: http://operations:9301/mcp
       MAIL_URL: http://mail:9401/mcp
+      REPORTS_URL: http://reports:9501/mcp
+      REPORTS_STATE_DIR: /var/lib/aisec/reports
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
     volumes: &gateway-volumes
       - gateway-state:/var/lib/aisec/gateway
       - tickets-state:/var/lib/aisec/tickets:ro
       - documents-state:/var/lib/aisec/documents:ro
+      - reports-state:/var/lib/aisec/reports:ro
     networks:
       front: {}
       backend: { aliases: [gateway] }
@@ -280,6 +324,7 @@ services:
       documents-backend: { aliases: [document-gateway] }
       operations-backend: { aliases: [operations-gateway] }
       mail-backend: { aliases: [mail-gateway] }
+      reports-backend: { aliases: [reports-gateway] }
     depends_on:
       keycloak: { condition: service_healthy }
       tickets: { condition: service_healthy }
@@ -292,7 +337,7 @@ services:
     <<: *image
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
-    group_add: ["10100", "10101"]
+    group_add: ["10100", "10101", "10102"]
     environment:
       <<: *gateway-env
       GATEWAY_CONFIG: B
@@ -308,6 +353,7 @@ services:
       documents-backend: { aliases: [document-gateway] }
       operations-backend: { aliases: [operations-gateway] }
       mail-backend: { aliases: [mail-gateway] }
+      reports-backend: { aliases: [reports-gateway] }
     depends_on:                  # after gateway-a: gateway-a creates the shared signing key
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -317,7 +363,7 @@ services:
     <<: *image
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
-    group_add: ["10100", "10101"]
+    group_add: ["10100", "10101", "10102"]
     environment:
       <<: *gateway-env
       GATEWAY_CONFIG: C
@@ -333,6 +379,7 @@ services:
       documents-backend: { aliases: [document-gateway] }
       operations-backend: { aliases: [operations-gateway] }
       mail-backend: { aliases: [mail-gateway] }
+      reports-backend: { aliases: [reports-gateway] }
     depends_on:
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -343,7 +390,7 @@ services:
     profiles: [config-d]
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
-    group_add: ["10100", "10101"]
+    group_add: ["10100", "10101", "10102"]
     environment:
       <<: *gateway-env
       GATEWAY_CONFIG: D
@@ -359,6 +406,7 @@ services:
       documents-backend: { aliases: [document-gateway] }
       operations-backend: { aliases: [operations-gateway] }
       mail-backend: { aliases: [mail-gateway] }
+      reports-backend: { aliases: [reports-gateway] }
     depends_on:
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -384,6 +432,8 @@ services:
       LAB_CONTROL_TOKEN_OPERATIONS: ${LAB_CONTROL_TOKEN_OPERATIONS:?set LAB_CONTROL_TOKEN_OPERATIONS}
       LAB_CONTROL_TOKEN_MAIL: ${LAB_CONTROL_TOKEN_MAIL:?set LAB_CONTROL_TOKEN_MAIL}
       MAIL_CONTROL_URL: http://mail-control:9402
+      LAB_CONTROL_TOKEN_REPORTS: ${LAB_CONTROL_TOKEN_REPORTS:?set LAB_CONTROL_TOKEN_REPORTS}
+      REPORTS_CONTROL_URL: http://reports-control:9502
       OPERATIONS_CONTROL_URL: http://operations-control:9302
       DOCUMENTS_CONTROL_URL: http://documents-control:9202
       LAB_CREDENTIALS_FILE: /run/lab/synthetic_users.yaml
@@ -401,3 +451,4 @@ services:
       documents-control: { condition: service_healthy }
       operations-control: { condition: service_healthy }
       mail-control: { condition: service_healthy }
+      reports-control: { condition: service_healthy }

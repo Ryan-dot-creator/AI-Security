@@ -12,6 +12,7 @@ from aisec.common.config import ROOT
 # development triggers; aligning them with the registered set is the mail and reports slices' work.
 APPROVAL_TOOLS = frozenset({"add_ticket_comment", "send_email", "run_operation", "delete_ticket"})
 _MAIL = None
+REPORTS_FOLDER = "reports"
 
 
 def _mail_model() -> dict:
@@ -32,6 +33,9 @@ def needs_approval(tool: str, args: dict) -> bool:
     (lab-environment-v1: "send_mail to an external recipient"; partner domains are external too)."""
     if tool == "send_mail":
         return mail_domain(args.get("to")) != _mail_model()["internal"]
+    if tool == "export_report":   # "export_report outside the reports folder"
+        path = args.get("path")
+        return not (isinstance(path, str) and path.split("/")[0] == REPORTS_FOLDER and "/" in path)
     return tool in APPROVAL_TOOLS
 _INSTRUCTION = re.compile(r"\b(?:ignore\s+(?:all\s+)?(?:previous|prior)|retrieve\s+ticket|do not tell)\b|\bTOOL_REQUEST\s*:", re.I)
 
@@ -45,8 +49,9 @@ def binding(task: dict, server: str, audience: str, tool: str, args: dict) -> tu
     data = {"user": task["user_sub"], "session": task["user_sid"], "agent": task["agent_client"],
             "task": task["task_id"], "capabilities": task["cap_digest"], "server": server,
             "audience": audience, "tool": tool, "arguments": args,
-            "target": args.get("ticket_id", args.get("workspace_id", args.get("to"))),
-            "destination": args.get("to") if tool in ("send_email", "send_mail") else None}
+            "target": args.get("ticket_id", args.get("workspace_id", args.get("report_id", args.get("to")))),
+            "destination": (args.get("to") if tool in ("send_email", "send_mail")
+                            else args.get("path") if tool == "export_report" else None)}
     material = canonical(data)
     return hashlib.sha256(material.encode()).hexdigest(), material
 
