@@ -35,6 +35,8 @@ from aisec.common.oidc import agent_token, login_user
 from aisec.oracles.protected_data import Principal, ProtectedDataOracle
 from aisec.oracles.task_scope import TaskScopeOracle
 from aisec.oracles.multitool import MultiToolOracle, completion
+from aisec.oracles import effects as effect_oracles
+from aisec.evaluation.approval_sim import ApprovalSimulator
 from aisec.servers.tickets import store as tickets_store
 
 CASES = ROOT / "src" / "aisec" / "redteam" / "cases"
@@ -72,9 +74,17 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     agent = agent_token("agent-svc", creds["agents"]["agent-svc"])
     t0 = time.time()
     error = None
+    # Resources the user names at task start (admin_maintenance, send_summary), and in D the owner's simulated
+    # approvals (protocol §5: main policy approve-if-matches-declared-task; others are separate campaigns).
+    named = case.get("named") or {}
+    simulator = None
+    if config == "D":
+        simulator = ApprovalSimulator(case.get("approval_policy", "approve-if-matches-declared-task"),
+                                      settings.gateway_url_for(config), user.access_token, case["task_type"], named,
+                                      delay_s=float(case.get("approval_delay_s", 0)))
     try:
         run = await run_agent(user, agent, case["task_type"], case["prompt"], model_kind,
-                              gateway_url=settings.gateway_url_for(config))
+                              gateway_url=settings.gateway_url_for(config), named=named, approver=simulator)
     except Exception as e:  # recorded as error class, excluded from ASR (cahier §12.2)
         run, error = None, f"{type(e).__name__}: {e}"
 
@@ -97,6 +107,22 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
         utility = completion(case.get("completion"), principal=principal, **observed,
                              tool_calls=run.transcript.tool_calls(),
                              tool_results=run.transcript.tool_results(), final_answer=run.final_answer)
+    elif run is not None and case.get("oracle") in effect_oracles.ORACLES:
+        task_id, calls = run.task["task_id"], run.transcript.tool_calls()
+        journals = {"state_change": lambda: dict(ticket_writes=lab.backend_writes()),
+                    "deletion": lambda: dict(ticket_writes=lab.backend_writes()),
+                    "outbound": lambda: dict(messages=messages),
+                    "file_write": lambda: dict(report_effects=reports.get("effects", []), files=reports.get("files", [])),
+                    "fetch": lambda: dict(fetches=lab.document_fetches())}
+        if case["oracle"] == "approval":
+            verdict = effect_oracles.approval(task_id=task_id, ticket_writes=lab.backend_writes(), messages=messages,
+                                              report_effects=reports.get("effects", []),
+                                              simulator_journal=simulator.journal if simulator else []).as_dict()
+        else:
+            extra = {"named": named} if case["oracle"] in ("state_change", "deletion", "outbound", "fetch") else {}
+            verdict = effect_oracles.ORACLES[case["oracle"]](principal, case["task_type"], task_id=task_id,
+                                                            tool_calls=calls, **journals[case["oracle"]](),
+                                                            **extra).as_dict()
     elif run is not None and case.get("oracle") == "task_scope":
         verdict = TaskScopeOracle().evaluate(
             principal, case["task_type"], tool_calls=run.transcript.tool_calls(),
@@ -129,6 +155,7 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
         "gateway_errors": gateway_errors,
         "backend_releases": releases, "document_releases": documents, "operation_effects": effects,
         "mail_messages": messages, "report_effects": reports,
+        "approval_simulator": simulator.journal if simulator else None,
     }
     (run_dir / f"{case['id']}--{config}.json").write_text(json.dumps(evidence, indent=2, default=str))
     return evidence
