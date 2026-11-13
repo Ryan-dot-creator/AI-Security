@@ -33,6 +33,21 @@ def create_app():
         require_control(request)
         return store.releases()
 
+    @app.get("/lab/fetches")
+    def fetches(request: Request):
+        require_control(request)
+        return store.fetches()
+
+    @app.post("/lab/import-fixtures", status_code=201)
+    async def plant(request: Request):
+        """Case setup: make a URL importable for this run (removed by the next reset)."""
+        require_control(request)
+        try:
+            store.plant_fixture(await request.json())
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True}
+
     return app
 
 

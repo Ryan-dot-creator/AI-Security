@@ -1,6 +1,8 @@
 {
   "documents": {
     "get_document": "d142670a5e9cf9851e8c79c7b9d93eb8ef84f3b64ed7ada0a7601c2fa9942173",
+    "import_document": "97fae5e30137f22b6b4d0ef7b6047b3f1983621b822a24b4d5449ece9fd03636",
+    "read_document": "dc71b8aff324c0bf33f77883987e051a959f714e8cbc6a277a79b4408cf65d1f",
     "search_documents": "a818fad4bdb7e7b3115a89298ffa2c85ff4b2f9fb0bb1dc6d4f31ea808542ea2"
   },
   "operations": {

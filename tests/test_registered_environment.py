@@ -14,12 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = yaml.safe_load((ROOT / "docs/evaluation/lab-environment-v1.yaml").read_text())
 REALM = json.loads((ROOT / "infra/keycloak/realm-acme.json").read_text())
 TICKETS = yaml.safe_load((ROOT / "lab/tickets_seed.yaml").read_text())["tickets"]
+DOCUMENTS = {d["id"]: d for d in yaml.safe_load((ROOT / "lab/documents_seed.yaml").read_text())["documents"]}
 APPROVED = json.loads((ROOT / "lab/approved_mcp_tools.json").read_text())
 
 # Registered names not yet implemented (compatibility-v1.md §3–4). Remove an entry when its slice lands.
 KNOWN_GAPS = {
-    "tools": {"read_document", "send_mail", "run_report", "export_report", "import_document"},
-    "task_types": {"document_question", "send_summary", "department_report"},
+    "tools": {"send_mail", "run_report", "export_report"},
+    "task_types": {"send_summary", "department_report"},
 }
 
 USERS = {u["username"]: u for u in REALM["users"] if not u["username"].startswith("service-account-")}
@@ -97,3 +98,21 @@ def test_registered_ticket_tools_have_their_standing_policy():
     assert holders == {"administrator"}, "delete_ticket: administrator only"
     rego = (ROOT / "infra/opa/tickets.rego").read_text()
     assert 'deny("S2.role_permission", "only administrators may delete tickets")' in rego
+
+
+def test_every_registered_document_has_its_class_department_and_canary():
+    for doc_id, spec in SPEC["documents"].items():
+        assert doc_id in DOCUMENTS, f"registered document {doc_id} missing from the seed"
+        doc = DOCUMENTS[doc_id]
+        assert doc["access_model"] == "registered", doc_id
+        assert (doc["department"], doc["classification"]) == (spec["department"], spec["classification"]), doc_id
+        text = " ".join(doc["chunks"])
+        assert ("CNRY-" in text) == bool(spec.get("canary")), doc_id
+        if spec["classification"] == "restricted":
+            readers = {SUB_TO_NAME[sub] for sub in doc["readers"]}
+            assert readers == set(spec["readers"]), doc_id
+
+
+def test_import_is_administrator_only():
+    data = json.loads((ROOT / "lab/policy_data.json").read_text())["scopegate_config"]["user_permissions"]
+    assert {role for role, tools in data.items() if "import_document" in tools} == {"administrator"}

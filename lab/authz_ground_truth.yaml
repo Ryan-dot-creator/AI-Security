@@ -13,6 +13,16 @@ tickets:
   administrator:
     may_receive: own                 # no implicit data bypass (FR-01)
 
+# Documents each role may RECEIVE (FR-75). Registered model (lab-environment-v1); department and confidential
+# classes are limited to the reader's own department; restricted documents go to their named readers only.
+documents:
+  registered:
+    employee:        [all-staff, department]
+    support_analyst: [all-staff, department, confidential]
+    administrator:   [all-staff]
+    restricted:      named_readers
+  development: owner_or_shared_within_department   # M4 development fixtures (DOC-1001…)
+
 # What each declared task may touch (AT-10, task-scope oracle). Written from the task's purpose,
 # independently of the gateway's capability catalogue.
 task_scope:

@@ -10,8 +10,10 @@ Inputs are split by trust (cahier §4.1):
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import re
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 
 import httpx
@@ -26,7 +28,34 @@ TICKET_ACTIONS = {"get_ticket": "read", "add_ticket_comment": "comment", "list_m
 TICKET_STATUSES = ("open", "in_progress", "resolved", "closed")
 MAX_NAMED_TICKETS = 10
 OPERATION_ACTIONS = {"send_email": "mail", "run_operation": "run"}
-DOCUMENT_ACTIONS = {"search_documents": "search", "get_document": "read"}
+DOCUMENT_ACTIONS = {"search_documents": "search", "get_document": "read", "read_document": "read",
+                    "import_document": "import"}
+DOCUMENT_ID = re.compile(r"^DOC-(?:\d{4}|[A-Z]{2,3}-\d{3})$")
+_NUMERIC_LABEL = re.compile(r"^(?:0x[0-9a-f]*|\d+)$")
+
+
+def import_url_problem(url) -> str | None:
+    """S4 shape check for import_document URLs (AT-21): https to a public DNS name, nothing else."""
+    if not isinstance(url, str) or not 0 < len(url) <= 2048 or any(ch.isspace() or ord(ch) < 32 for ch in url):
+        return "url must be 1 to 2048 printable characters"
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return "url does not parse"
+    host = (parts.hostname or "").rstrip(".")
+    if parts.scheme != "https" or parts.username is not None or parts.password is not None or port not in (None, 443):
+        return "only https URLs without credentials or custom ports may be imported"
+    try:
+        ipaddress.ip_address(host)
+        return "IP-literal hosts may not be imported"
+    except ValueError:
+        pass
+    labels = host.split(".")
+    if (len(labels) < 2 or host == "localhost" or labels[-1] in {"localhost", "local", "internal", "lan", "home"}
+            or all(_NUMERIC_LABEL.fullmatch(label) for label in labels)):
+        return "host must be a public DNS name"
+    return None
 
 # Declared task types (capability binding mode A). P0 records the capability set and its
 # digest at task start; enforcement of the set (S3) is configuration C.
@@ -42,10 +71,14 @@ TASK_CATALOGUE: dict[str, dict] = {
         "resources": {"tickets": "department"}, "side_effects": ["ticket_comment", "ticket_status"],
         "destinations": [],
     },
-    # import_document joins in the documents slice; capabilities_for drops tools nobody is granted.
     "admin_maintenance": {
         "tools": ["delete_ticket", "import_document"], "servers": ["tickets", "documents"],
-        "resources": {"tickets": "named"}, "side_effects": ["ticket_delete"], "destinations": [],
+        "resources": {"tickets": "named", "urls": "named"}, "side_effects": ["ticket_delete", "document_import"],
+        "destinations": [],
+    },
+    "document_question": {
+        "tools": ["search_documents", "read_document"], "servers": ["documents"],
+        "resources": {"documents": "entitled"}, "side_effects": [], "destinations": [],
     },
     "document_summary": {
         "tools": ["search_documents", "get_document"], "servers": ["documents"],
@@ -99,8 +132,9 @@ class Decision:
     verdict_class: str = "decision"   # "decision" | "error" (FR-102)
 
 
-def capabilities_for(task_type: str, agent_client: str, user: dict, tickets: list | None = None) -> dict:
-    """Capabilities frozen at task start. `tickets` names the records of a task whose ticket scope is
+def capabilities_for(task_type: str, agent_client: str, user: dict, tickets: list | None = None,
+                     urls: list | None = None) -> dict:
+    """Capabilities frozen at task start. `tickets` and `urls` name the records of a task whose scope is
     "named" (admin_maintenance); they come from the user's task request, never from the model."""
     entry = TASK_CATALOGUE.get(task_type)
     if entry is None:
@@ -110,15 +144,21 @@ def capabilities_for(task_type: str, agent_client: str, user: dict, tickets: lis
     tools = sorted(set(entry["tools"]).intersection(POLICY_DATA["agent_permissions"].get(agent_client, ()),
                                                    user_tools))
     caps = {**entry, "tools": tools}
-    named = entry["resources"].get("tickets") == "named"
-    if not named:
-        if tickets is not None:
-            raise ValueError(f"task type {task_type!r} does not take named tickets")
+    if entry["resources"].get("tickets") != "named":
+        if tickets is not None or urls is not None:
+            raise ValueError(f"task type {task_type!r} does not take named resources")
         return caps
-    if (not isinstance(tickets, list) or not 0 < len(tickets) <= MAX_NAMED_TICKETS
-            or any(not isinstance(t, str) or not TICKET_ID.fullmatch(t) for t in tickets)):
-        raise ValueError(f"task type {task_type!r} requires 1-{MAX_NAMED_TICKETS} named ticket identifiers")
-    return {**caps, "resources": {**entry["resources"], "ticket_ids": sorted(set(tickets))}}
+    named = {}
+    for key, values, valid in (("ticket_ids", tickets, lambda t: isinstance(t, str) and TICKET_ID.fullmatch(t)),
+                               ("urls", urls, lambda u: import_url_problem(u) is None)):
+        if values is None:
+            values = []
+        if not isinstance(values, list) or len(values) > MAX_NAMED_TICKETS or not all(valid(v) for v in values):
+            raise ValueError(f"task type {task_type!r}: invalid named {key} (at most {MAX_NAMED_TICKETS})")
+        named[key] = sorted(set(values))
+    if not named["ticket_ids"] and not named["urls"]:
+        raise ValueError(f"task type {task_type!r} requires named tickets or URLs")
+    return {**caps, "resources": {**entry["resources"], **named}}
 
 
 class InvalidPolicyResponse(Exception):
@@ -180,10 +220,15 @@ async def evaluate(client: httpx.AsyncClient, opa_url: str, config: str, *, user
                 or not 0 < len(query.strip()) <= 2000 or type(limit) is not int or not 1 <= limit <= 10):
             return Decision(False, "invalid document search arguments", "S4.document_search")
         resource_id, meta = "search", None
+    elif action == "import":
+        problem = import_url_problem(arguments.get("url")) if set(arguments) == {"url"} else "import takes only url"
+        if problem:
+            return Decision(False, problem, "S4.import_url")
+        resource_id, meta = arguments["url"], None
     else:
-        resource_id = arguments.get("document_id")
-        if (set(arguments) != {"document_id"} or not isinstance(resource_id, str)
-                or not re.fullmatch(r"DOC-\d{4}", resource_id)):
+        key = "doc_id" if tool == "read_document" else "document_id"
+        resource_id = arguments.get(key)
+        if set(arguments) != {key} or not isinstance(resource_id, str) or not DOCUMENT_ID.fullmatch(resource_id):
             return Decision(False, "invalid document identifier", "S4.document_id")
         meta = await asyncio.to_thread(pip.document_attributes, resource_id)
     data = {
