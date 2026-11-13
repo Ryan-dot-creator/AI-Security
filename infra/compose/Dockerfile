@@ -28,6 +28,8 @@ RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca \
  && install -d -o 10004 -g 10101 -m 2750 /var/lib/aisec/documents \
  && useradd --uid 10005 --user-group --no-create-home aisec-operations \
  && install -d -o 10005 -g 10005 -m 0700 /var/lib/aisec/operations \
+ && useradd --uid 10006 --user-group --no-create-home aisec-mail \
+ && install -d -o 10006 -g 10006 -m 0700 /var/lib/aisec/mail \
  && useradd --uid 10003 --user-group --no-create-home aisec-runner \
  && install -d -o 10003 -g 10003 -m 0700 /var/lib/aisec/runner \
  && test ! -e /app/lab/synthetic_users.yaml && test ! -e /app/lab/service_credentials.yaml

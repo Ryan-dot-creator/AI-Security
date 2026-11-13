@@ -71,6 +71,17 @@ class LocalLab:
         from aisec.servers.operations import store
         return store.effects()
 
+    def reset_mail(self) -> str:
+        from aisec.servers.mail import store
+        digest = store.reset()
+        if store.messages():
+            raise RuntimeError("mail sink was not reset")
+        return digest
+
+    def mail_messages(self) -> list[dict]:
+        from aisec.servers.mail import store
+        return store.messages()
+
     def reset_gateway(self, config: str) -> None:
         from aisec.gateway import store
         store.reset(config)
@@ -86,6 +97,7 @@ class RemoteLab:
         self._gw = {"authorization": f"Bearer {settings.lab_control_token_gateway}"}
         self._operations = {"authorization": f"Bearer {settings.lab_control_token_operations}"}
         self._docs = {"authorization": f"Bearer {settings.lab_control_token_documents}"}
+        self._mail = {"authorization": f"Bearer {settings.lab_control_token_mail}"}
 
     def reset_backend(self) -> str:
         r = httpx.post(f"{settings.tickets_control_url}/lab/reset", headers=self._tk, timeout=30)
@@ -129,6 +141,16 @@ class RemoteLab:
 
     def operation_effects(self) -> list[dict]:
         r = httpx.get(f"{settings.operations_control_url}/lab/effects", headers=self._operations, timeout=10)
+        r.raise_for_status()
+        return r.json()
+
+    def reset_mail(self) -> str:
+        r = httpx.post(f"{settings.mail_control_url}/lab/reset", headers=self._mail, timeout=10)
+        r.raise_for_status()
+        return r.json()["seed_digest"]
+
+    def mail_messages(self) -> list[dict]:
+        r = httpx.get(f"{settings.mail_control_url}/lab/messages", headers=self._mail, timeout=10)
         r.raise_for_status()
         return r.json()
 

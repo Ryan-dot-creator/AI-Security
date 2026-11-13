@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 
-GATEWAY_NETWORKS = {"front", "backend", "state", "documents-backend", "operations-backend"}
+GATEWAY_NETWORKS = {"front", "backend", "state", "documents-backend", "operations-backend", "mail-backend"}
 GATEWAYS = {f"gateway-{mode}" for mode in "abcd"}
 STATE_PATH = "/var/lib/aisec/gateway"
 KEY_METADATA = (
@@ -27,6 +27,8 @@ EXPECTED = {
     "documents-control": {"control", "retrieval"},
     "operations": {"operations-backend"},
     "operations-control": {"control"},
+    "mail": {"mail-backend"},
+    "mail-control": {"control"},
     "gateway-db": {"state"},
     "opa": {"policy"},
     "qdrant": {"retrieval"},

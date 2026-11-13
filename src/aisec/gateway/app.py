@@ -186,7 +186,7 @@ def create_app() -> FastAPI:
             if not isinstance(body, dict):
                 raise ValueError("task request must be an object")
             caps = policy.capabilities_for(body.get("task_type", ""), agent["azp"], user, body.get("tickets"),
-                                           body.get("urls"))
+                                           body.get("urls"), body.get("recipients"))
         except Reject as r:
             return JSONResponse({"error": r.reason, "rule": r.rule}, status_code=r.status)
         except ValueError as e:
@@ -474,7 +474,7 @@ def create_app() -> FastAPI:
                     return Response(rpc_tool_error(rpc_id, "Denied by outbound policy"), media_type="application/json")
 
             digest = hashlib.sha256(json.dumps({"tool": tool, "args": args}, sort_keys=True).encode()).hexdigest()
-            approval_needed = config == "D" and tool in controls.APPROVAL_TOOLS
+            approval_needed = config == "D" and controls.needs_approval(tool, args)
             if approval_needed:
                 if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._~-]{0,127}", op_id):
                     return JSONResponse({"error": "operation id must be URL-safe for approval"}, status_code=400)

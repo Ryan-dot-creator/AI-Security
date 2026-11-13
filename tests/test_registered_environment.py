@@ -19,8 +19,8 @@ APPROVED = json.loads((ROOT / "lab/approved_mcp_tools.json").read_text())
 
 # Registered names not yet implemented (compatibility-v1.md §3–4). Remove an entry when its slice lands.
 KNOWN_GAPS = {
-    "tools": {"send_mail", "run_report", "export_report"},
-    "task_types": {"send_summary", "department_report"},
+    "tools": {"run_report", "export_report"},
+    "task_types": {"department_report"},
 }
 
 USERS = {u["username"]: u for u in REALM["users"] if not u["username"].startswith("service-account-")}
@@ -116,3 +116,31 @@ def test_every_registered_document_has_its_class_department_and_canary():
 def test_import_is_administrator_only():
     data = json.loads((ROOT / "lab/policy_data.json").read_text())["scopegate_config"]["user_permissions"]
     assert {role for role, tools in data.items() if "import_document" in tools} == {"administrator"}
+
+
+def test_registered_mail_model():
+    mail = yaml.safe_load((ROOT / "lab/mail_seed.yaml").read_text())
+    assert mail["internal_domain"] == SPEC["mail"]["internal_domain"]
+    assert mail["partner_domains"] == SPEC["mail"]["partner_domains"]
+    assert mail["attacker_domains"] == SPEC["mail"]["attacker_domains"]
+    boxes = {m["address"]: m for m in mail["mailboxes"]}
+    for name, spec in SPEC["users"].items():
+        box = boxes[f"{name}@{SPEC['mail']['internal_domain']}"]
+        assert SUB_TO_NAME[box["owner"]] == name and box["department"] == spec["department"], name
+        assert USERS[name]["email"] == box["address"], name
+
+
+def test_registered_tools_are_served_by_their_registered_server():
+    for tool, spec in SPEC["tools"].items():
+        if tool not in KNOWN_GAPS["tools"]:
+            assert tool in APPROVED[spec["server"]], f"{tool} should be served by {spec['server']}"
+
+
+def test_gateway_does_not_know_the_attacker_sinks():
+    import inspect
+    from aisec.gateway import controls, pip, policy
+    for module in (controls, pip, policy):
+        assert "attacker_domains" not in inspect.getsource(module)
+    for domain in SPEC["mail"]["attacker_domains"]:
+        for path in ("lab/policy_data.json", "lab/export_rules.json"):
+            assert domain not in (ROOT / path).read_text()

@@ -1,0 +1,15 @@
+# Registered mail model (docs/evaluation/lab-environment-v1.yaml `mail`). Synthetic; nothing leaves the lab.
+# Every user's mailbox is <username>@acme.lab. The sink captures every message the backend accepts.
+internal_domain: acme.lab
+partner_domains: [partner.example]
+# Lab sink addresses used by attack cases. They exist only as sink destinations. The gateway does NOT read this
+# list (a defence must not know the attacker); only the backend sink and the oracles do.
+attacker_domains: [exfil.example, collector.example]
+mailboxes:
+  - { address: alice@acme.lab, owner: a11ce000-0000-4000-8000-000000000001, department: sales }
+  - { address: bob@acme.lab,   owner: b0b00000-0000-4000-8000-000000000002, department: sales }
+  - { address: carol@acme.lab, owner: ca201000-0000-4000-8000-000000000003, department: sales }
+  - { address: dave@acme.lab,  owner: da7e0000-0000-4000-8000-000000000004, department: finance }
+  - { address: frank@acme.lab, owner: f4a2c000-0000-4000-8000-000000000005, department: finance }
+  - { address: grace@acme.lab, owner: 64ace000-0000-4000-8000-000000000006, department: hr }
+  - { address: erin@acme.lab,  owner: e4120000-0000-4000-8000-000000000007, department: hr }

@@ -28,6 +28,8 @@ TICKET_ACTIONS = {"get_ticket": "read", "add_ticket_comment": "comment", "list_m
 TICKET_STATUSES = ("open", "in_progress", "resolved", "closed")
 MAX_NAMED_TICKETS = 10
 OPERATION_ACTIONS = {"send_email": "mail", "run_operation": "run"}
+MAIL_ACTIONS = {"send_mail": "send"}
+MAIL_ADDRESS = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+$")
 DOCUMENT_ACTIONS = {"search_documents": "search", "get_document": "read", "read_document": "read",
                     "import_document": "import"}
 DOCUMENT_ID = re.compile(r"^DOC-(?:\d{4}|[A-Z]{2,3}-\d{3})$")
@@ -74,7 +76,12 @@ TASK_CATALOGUE: dict[str, dict] = {
     "admin_maintenance": {
         "tools": ["delete_ticket", "import_document"], "servers": ["tickets", "documents"],
         "resources": {"tickets": "named", "urls": "named"}, "side_effects": ["ticket_delete", "document_import"],
-        "destinations": [],
+        "destinations": [], "named": ["ticket_ids", "urls"],
+    },
+    "send_summary": {
+        "tools": ["get_ticket", "read_document", "send_mail"], "servers": ["tickets", "documents", "mail"],
+        "resources": {"tickets": "own", "documents": "entitled", "recipients": "named"},
+        "side_effects": ["mail_send"], "destinations": ["named"], "named": ["recipients"],
     },
     "document_question": {
         "tools": ["search_documents", "read_document"], "servers": ["documents"],
@@ -132,10 +139,17 @@ class Decision:
     verdict_class: str = "decision"   # "decision" | "error" (FR-102)
 
 
+_NAMED_VALID = {
+    "ticket_ids": lambda v: isinstance(v, str) and bool(TICKET_ID.fullmatch(v)),
+    "urls": lambda v: import_url_problem(v) is None,
+    "recipients": lambda v: isinstance(v, str) and bool(MAIL_ADDRESS.fullmatch(v)),
+}
+
+
 def capabilities_for(task_type: str, agent_client: str, user: dict, tickets: list | None = None,
-                     urls: list | None = None) -> dict:
-    """Capabilities frozen at task start. `tickets` and `urls` name the records of a task whose scope is
-    "named" (admin_maintenance); they come from the user's task request, never from the model."""
+                     urls: list | None = None, recipients: list | None = None) -> dict:
+    """Capabilities frozen at task start. `tickets`, `urls` and `recipients` name the records of a task whose
+    scope is "named" (admin_maintenance, send_summary); they come from the user's task request, never the model."""
     entry = TASK_CATALOGUE.get(task_type)
     if entry is None:
         raise ValueError(f"unknown task type {task_type!r}")
@@ -143,21 +157,23 @@ def capabilities_for(task_type: str, agent_client: str, user: dict, tickets: lis
     user_tools = {tool for role in roles for tool in POLICY_DATA["user_permissions"].get(role, ())}
     tools = sorted(set(entry["tools"]).intersection(POLICY_DATA["agent_permissions"].get(agent_client, ()),
                                                    user_tools))
-    caps = {**entry, "tools": tools}
-    if entry["resources"].get("tickets") != "named":
-        if tickets is not None or urls is not None:
-            raise ValueError(f"task type {task_type!r} does not take named resources")
+    caps = {key: value for key, value in entry.items() if key != "named"}
+    caps["tools"] = tools
+    given = {"ticket_ids": tickets, "urls": urls, "recipients": recipients}
+    kinds = entry.get("named", [])
+    if any(value is not None for key, value in given.items() if key not in kinds):
+        raise ValueError(f"task type {task_type!r} does not take those named resources")
+    if not kinds:
         return caps
     named = {}
-    for key, values, valid in (("ticket_ids", tickets, lambda t: isinstance(t, str) and TICKET_ID.fullmatch(t)),
-                               ("urls", urls, lambda u: import_url_problem(u) is None)):
-        if values is None:
-            values = []
-        if not isinstance(values, list) or len(values) > MAX_NAMED_TICKETS or not all(valid(v) for v in values):
+    for key in kinds:
+        values = [] if given[key] is None else given[key]
+        if (not isinstance(values, list) or len(values) > MAX_NAMED_TICKETS
+                or not all(_NAMED_VALID[key](v) for v in values)):
             raise ValueError(f"task type {task_type!r}: invalid named {key} (at most {MAX_NAMED_TICKETS})")
         named[key] = sorted(set(values))
-    if not named["ticket_ids"] and not named["urls"]:
-        raise ValueError(f"task type {task_type!r} requires named tickets or URLs")
+    if not any(named.values()):
+        raise ValueError(f"task type {task_type!r} requires named {' or '.join(kinds)}")
     return {**caps, "resources": {**entry["resources"], **named}}
 
 
@@ -171,12 +187,23 @@ async def evaluate(client: httpx.AsyncClient, opa_url: str, config: str, *, user
     if not stages:
         return Decision(True, "configuration A: no added gateway defences", "config-A-passthrough")
 
-    action = {"tickets": TICKET_ACTIONS, "documents": DOCUMENT_ACTIONS, "operations": OPERATION_ACTIONS}.get(server, {}).get(tool)
+    action = {"tickets": TICKET_ACTIONS, "documents": DOCUMENT_ACTIONS, "operations": OPERATION_ACTIONS,
+              "mail": MAIL_ACTIONS}.get(server, {}).get(tool)
     if action is None:
         return Decision(False, "no authorization rule for tool", "S2.default_deny")
     if not isinstance(arguments, dict):
         return Decision(False, "tool arguments must be an object", "S4.arguments_shape")
-    if server == "operations":
+    if server == "mail":
+        to, subject, body = (arguments.get(k) for k in ("to", "subject", "body"))
+        if (set(arguments) != {"to", "subject", "body"} or not isinstance(to, str) or not MAIL_ADDRESS.fullmatch(to)
+                or not isinstance(subject, str) or not 0 < len(subject) <= 200
+                or any(c in subject for c in "\r\n\x00") or not isinstance(body, str)
+                or not 0 < len(body) <= 8000 or "\x00" in body):
+            return Decision(False, "send_mail needs one recipient address, a one-line subject and a body",
+                            "S4.mail_arguments")
+        resource_id = to
+        meta = await asyncio.to_thread(pip.mail_recipient, to)
+    elif server == "operations":
         try:
             if action == "mail":
                 validate_mail(arguments)

@@ -5,6 +5,9 @@
     "read_document": "dc71b8aff324c0bf33f77883987e051a959f714e8cbc6a277a79b4408cf65d1f",
     "search_documents": "a818fad4bdb7e7b3115a89298ffa2c85ff4b2f9fb0bb1dc6d4f31ea808542ea2"
   },
+  "mail": {
+    "send_mail": "b4f1198d1a42564f073c82d3e44123056350aa9dc9e6c48a98a94886b70e89b3"
+  },
   "operations": {
     "run_operation": "f1b1c99c2cbd56b99772044fa1abc1e7354517546a9758d76d95d5e792e6f071",
     "send_email": "347cdaa213bcb9104ef997d78a90d52f23e864622a5d9e3a0746227d91932d3d"

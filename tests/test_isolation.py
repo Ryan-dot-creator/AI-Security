@@ -60,3 +60,12 @@ def test_operation_services_get_only_their_own_control_credential(monkeypatch):
     assert not {"GATEWAY_KC_CLIENT_SECRET", "GATEWAY_DB_DSN", "GATEWAY_DB_PASSWORD"}.intersection(backend)
     control = procs.operations_control().child_env()
     assert {key for key in control if key.startswith("LAB_CONTROL_TOKEN_")} == {"LAB_CONTROL_TOKEN_OPERATIONS"}
+
+
+def test_mail_services_get_only_their_own_control_credential(monkeypatch):
+    for key in ("GATEWAY_KC_CLIENT_SECRET", "LAB_CONTROL_TOKEN_GATEWAY", "LAB_CONTROL_TOKEN_TICKETS",
+                "LAB_CONTROL_TOKEN_DOCUMENTS", "LAB_CONTROL_TOKEN_OPERATIONS", "LAB_CONTROL_TOKEN_MAIL"):
+        monkeypatch.setenv(key, "parent-only")
+    assert not any(key.startswith("LAB_CONTROL_TOKEN_") for key in procs.mail().child_env())
+    control = procs.mail_control().child_env()
+    assert {key for key in control if key.startswith("LAB_CONTROL_TOKEN_")} == {"LAB_CONTROL_TOKEN_MAIL"}
