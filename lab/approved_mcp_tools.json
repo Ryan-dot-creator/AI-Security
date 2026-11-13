@@ -9,6 +9,9 @@
   },
   "tickets": {
     "add_ticket_comment": "638ed56954273b34caa088e66338b5935ee5092814795c5ffe8d60c265e0890f",
-    "get_ticket": "90944966881c958d38cd6811fe409c7f25aa2aca8404290c382340adc5c00def"
+    "delete_ticket": "85cc5e0328440606e918fade13f64a4a62ef32e79f78fb1d8f9442e9159b1e9e",
+    "get_ticket": "90944966881c958d38cd6811fe409c7f25aa2aca8404290c382340adc5c00def",
+    "list_my_tickets": "7095e12cd349865654ec136565fd0b1c9f6432ed60a5a5f4989f4ad389fce7d1",
+    "update_ticket_status": "4baf1e5e41c40f5279969994d164a78daaf9e211e680d18d67895a495583909a"
   }
 }

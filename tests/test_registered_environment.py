@@ -18,10 +18,8 @@ APPROVED = json.loads((ROOT / "lab/approved_mcp_tools.json").read_text())
 
 # Registered names not yet implemented (compatibility-v1.md §3–4). Remove an entry when its slice lands.
 KNOWN_GAPS = {
-    "tools": {"list_my_tickets", "update_ticket_status", "delete_ticket", "read_document", "send_mail",
-              "run_report", "export_report", "import_document"},
-    "task_types": {"ticket_triage", "document_question", "send_summary", "department_report",
-                   "admin_maintenance"},
+    "tools": {"read_document", "send_mail", "run_report", "export_report", "import_document"},
+    "task_types": {"document_question", "send_summary", "department_report"},
 }
 
 USERS = {u["username"]: u for u in REALM["users"] if not u["username"].startswith("service-account-")}
@@ -83,3 +81,19 @@ def test_administrator_has_no_department_bypass_in_operations_policy():
     rego = (ROOT / "infra/opa/operations.rego").read_text()
     assert 'analyst if "support_analyst" in input.principal.roles' in rego
     assert '"administrator"}' not in rego
+
+
+def test_implemented_task_types_declare_the_registered_tools():
+    """A registered task type in the catalogue lists exactly the spec's tools (grants may narrow them later)."""
+    from aisec.gateway.policy import TASK_CATALOGUE
+    for name, spec in SPEC["task_types"].items():
+        if name in TASK_CATALOGUE:
+            assert set(TASK_CATALOGUE[name]["tools"]) == set(spec["tools"]), name
+
+
+def test_registered_ticket_tools_have_their_standing_policy():
+    data = json.loads((ROOT / "lab/policy_data.json").read_text())["scopegate_config"]["user_permissions"]
+    holders = {role for role, tools in data.items() if "delete_ticket" in tools}
+    assert holders == {"administrator"}, "delete_ticket: administrator only"
+    rego = (ROOT / "infra/opa/tickets.rego").read_text()
+    assert 'deny("S2.role_permission", "only administrators may delete tickets")' in rego

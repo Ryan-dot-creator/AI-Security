@@ -100,7 +100,7 @@ class Settings:
     def downstream_servers(self) -> dict[str, dict[str, str]]:
         """Logical server name -> canonical resource URI and network location."""
         return {"tickets": {"resource": self.tickets_resource, "url": self.tickets_url,
-                            "scope": "tickets:read tickets:comment"},
+                            "scope": "tickets:read tickets:comment tickets:list tickets:status tickets:delete"},
                 "documents": {"resource": self.documents_resource, "url": self.documents_url,
                               "scope": "documents:read"},
                 "operations": {"resource": self.operations_resource, "url": self.operations_url,

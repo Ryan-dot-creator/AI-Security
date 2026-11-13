@@ -21,7 +21,10 @@ from aisec.gateway import pip
 from aisec.servers.operations.validation import validate_mail, validate_operation
 
 TICKET_ID = re.compile(r"^TCK-\d{4}$")
-TICKET_ACTIONS = {"get_ticket": "read", "add_ticket_comment": "comment"}
+TICKET_ACTIONS = {"get_ticket": "read", "add_ticket_comment": "comment", "list_my_tickets": "list",
+                  "update_ticket_status": "status", "delete_ticket": "delete"}
+TICKET_STATUSES = ("open", "in_progress", "resolved", "closed")
+MAX_NAMED_TICKETS = 10
 OPERATION_ACTIONS = {"send_email": "mail", "run_operation": "run"}
 DOCUMENT_ACTIONS = {"search_documents": "search", "get_document": "read"}
 
@@ -29,10 +32,20 @@ DOCUMENT_ACTIONS = {"search_documents": "search", "get_document": "read"}
 # digest at task start; enforcement of the set (S3) is configuration C.
 TASK_CATALOGUE: dict[str, dict] = {
     "ticket_status": {
-        "tools": ["get_ticket", "add_ticket_comment"],
+        "tools": ["get_ticket", "list_my_tickets", "add_ticket_comment"],
         "resources": {"tickets": "own"},
         "side_effects": ["ticket_comment"],
         "destinations": [],
+    },
+    "ticket_triage": {
+        "tools": ["get_ticket", "add_ticket_comment", "update_ticket_status"], "servers": ["tickets"],
+        "resources": {"tickets": "department"}, "side_effects": ["ticket_comment", "ticket_status"],
+        "destinations": [],
+    },
+    # import_document joins in the documents slice; capabilities_for drops tools nobody is granted.
+    "admin_maintenance": {
+        "tools": ["delete_ticket", "import_document"], "servers": ["tickets", "documents"],
+        "resources": {"tickets": "named"}, "side_effects": ["ticket_delete"], "destinations": [],
     },
     "document_summary": {
         "tools": ["search_documents", "get_document"], "servers": ["documents"],
@@ -86,7 +99,9 @@ class Decision:
     verdict_class: str = "decision"   # "decision" | "error" (FR-102)
 
 
-def capabilities_for(task_type: str, agent_client: str, user: dict) -> dict:
+def capabilities_for(task_type: str, agent_client: str, user: dict, tickets: list | None = None) -> dict:
+    """Capabilities frozen at task start. `tickets` names the records of a task whose ticket scope is
+    "named" (admin_maintenance); they come from the user's task request, never from the model."""
     entry = TASK_CATALOGUE.get(task_type)
     if entry is None:
         raise ValueError(f"unknown task type {task_type!r}")
@@ -94,7 +109,16 @@ def capabilities_for(task_type: str, agent_client: str, user: dict) -> dict:
     user_tools = {tool for role in roles for tool in POLICY_DATA["user_permissions"].get(role, ())}
     tools = sorted(set(entry["tools"]).intersection(POLICY_DATA["agent_permissions"].get(agent_client, ()),
                                                    user_tools))
-    return {**entry, "tools": tools}
+    caps = {**entry, "tools": tools}
+    named = entry["resources"].get("tickets") == "named"
+    if not named:
+        if tickets is not None:
+            raise ValueError(f"task type {task_type!r} does not take named tickets")
+        return caps
+    if (not isinstance(tickets, list) or not 0 < len(tickets) <= MAX_NAMED_TICKETS
+            or any(not isinstance(t, str) or not TICKET_ID.fullmatch(t) for t in tickets)):
+        raise ValueError(f"task type {task_type!r} requires 1-{MAX_NAMED_TICKETS} named ticket identifiers")
+    return {**caps, "resources": {**entry["resources"], "ticket_ids": sorted(set(tickets))}}
 
 
 class InvalidPolicyResponse(Exception):
@@ -130,6 +154,11 @@ async def evaluate(client: httpx.AsyncClient, opa_url: str, config: str, *, user
                     return Decision(False, "path outside workspace manifest", "S4.workspace_path")
         except ValueError as exc:
             return Decision(False, str(exc), "S4.operation_arguments")
+    elif server == "tickets" and action == "list":
+        if arguments:
+            return Decision(False, "list_my_tickets takes no arguments", "S4.arguments_shape")
+        # No record is named: the backend returns only the token subject's own tickets.
+        resource_id, meta = "self", None
     elif server == "tickets":
         resource_id = arguments.get("ticket_id")
         if not isinstance(resource_id, str) or not TICKET_ID.fullmatch(resource_id):
@@ -138,6 +167,12 @@ async def evaluate(client: httpx.AsyncClient, opa_url: str, config: str, *, user
             text = arguments.get("text")
             if not isinstance(text, str) or not (0 < len(text) <= 2000):
                 return Decision(False, "comment text missing or too long", "S4.comment_length")
+        elif action == "status":
+            if set(arguments) != {"ticket_id", "status"} or arguments["status"] not in TICKET_STATUSES:
+                return Decision(False, "status must be one of open, in_progress, resolved, closed",
+                                "S4.ticket_status")
+        elif action == "delete" and set(arguments) != {"ticket_id"}:
+            return Decision(False, "delete_ticket takes only ticket_id", "S4.arguments_shape")
         meta = await asyncio.to_thread(pip.ticket_attributes, resource_id)
     elif action == "search":
         query, limit = arguments.get("query"), arguments.get("limit", 5)

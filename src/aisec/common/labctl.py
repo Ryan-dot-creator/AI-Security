@@ -36,6 +36,10 @@ class LocalLab:
         from aisec.servers.tickets import store
         return store.releases()
 
+    def backend_writes(self) -> list[dict]:
+        from aisec.servers.tickets import store
+        return store.writes()
+
     def document_releases(self) -> list[dict]:
         from aisec.servers.documents import store
         return store.releases()
@@ -82,6 +86,11 @@ class RemoteLab:
 
     def backend_releases(self) -> list[dict]:
         r = httpx.get(f"{settings.tickets_control_url}/lab/releases", headers=self._tk, timeout=30)
+        r.raise_for_status()
+        return r.json()
+
+    def backend_writes(self) -> list[dict]:
+        r = httpx.get(f"{settings.tickets_control_url}/lab/writes", headers=self._tk, timeout=30)
         r.raise_for_status()
         return r.json()
 

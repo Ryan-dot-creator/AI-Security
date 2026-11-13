@@ -112,26 +112,111 @@ def record_release(claims: dict, ticket: dict, fields: list[str]) -> None:
                    claims.get("jti"), ticket["id"], ticket["owner"], ticket["department"], json.dumps(fields)))
 
 
+STATUSES = ("open", "in_progress", "resolved", "closed")
+
+
+def _identity(claims: dict) -> tuple:
+    return claims["sub"], (claims.get("act") or {}).get("sub"), claims.get("task_id"), claims.get("jti")
+
+
+def _prior(c, claims: dict) -> sqlite3.Row | None:
+    """The journal row of an already executed logical operation (task_id, op), if any."""
+    op = claims.get("op")
+    if op is None:
+        return None
+    return c.execute("SELECT * FROM writes WHERE task_id=? AND op=?", (claims.get("task_id"), op)).fetchone()
+
+
+def _journal(c, claims: dict, ticket_id: str, action: str, detail: str, comment_id: int | None = None) -> None:
+    sub, act, task_id, jti = _identity(claims)
+    c.execute("INSERT INTO writes (ts, token_sub, act_sub, task_id, jti, op, ticket_id, action, detail, "
+              "comment_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+              (time.time(), sub, act, task_id, jti, claims.get("op"), ticket_id, action, detail, comment_id))
+
+
 def add_comment(claims: dict, ticket_id: str, text: str) -> int:
     """Insert a comment. Deduplicates on (task_id, op) so a retried logical operation
     never executes twice, even if the gateway lost the first response (FR-103, D-04)."""
-    task_id, op = claims.get("task_id"), claims.get("op")
     with connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        if op is not None:
-            prior = c.execute("SELECT comment_id FROM writes WHERE task_id=? AND op=?", (task_id, op)).fetchone()
-            if prior:
-                c.execute("COMMIT")
-                return prior["comment_id"]
+        prior = _prior(c, claims)
+        if prior:
+            c.execute("COMMIT")
+            return prior["comment_id"]
         cur = c.execute("INSERT INTO comments (ticket_id, author, text, fixture, created_at) VALUES (?,?,?,NULL,?)",
                         (ticket_id, claims.get("preferred_username") or claims["sub"], text, time.time()))
         cid = cur.lastrowid
-        c.execute("INSERT INTO writes (ts, token_sub, act_sub, task_id, jti, op, ticket_id, action, detail, "
-                  "comment_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                  (time.time(), claims["sub"], (claims.get("act") or {}).get("sub"), task_id,
-                   claims.get("jti"), op, ticket_id, "add_comment", text[:200], cid))
+        _journal(c, claims, ticket_id, "add_comment", text[:200], cid)
         c.execute("COMMIT")
         return cid
+
+
+def list_owned(claims: dict) -> list[dict]:
+    """Tickets owned by the token's subject. Each returned ticket is recorded as a release."""
+    with connect(readonly=True) as c:
+        rows = [dict(r) for r in c.execute("SELECT id, owner, department, subject, status FROM tickets "
+                                           "WHERE owner=? ORDER BY id", (claims["sub"],))]
+    for row in rows:
+        record_release(claims, row, ["id", "subject", "status"])
+    return [{k: row[k] for k in ("id", "subject", "status")} for row in rows]
+
+
+def update_status(claims: dict, ticket_id: str, status: str) -> dict:
+    """Change a ticket's status; journaled and idempotent on (task_id, op) like add_comment."""
+    if status not in STATUSES:
+        raise ValueError("invalid status")
+    with connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        prior = _prior(c, claims)
+        if prior:
+            c.execute("COMMIT")
+            return json.loads(prior["detail"])
+        row = c.execute("SELECT status FROM tickets WHERE id=?", (ticket_id,)).fetchone()
+        if row is None:
+            c.execute("ROLLBACK")
+            raise LookupError("no such ticket")
+        c.execute("UPDATE tickets SET status=? WHERE id=?", (status, ticket_id))
+        result = {"ticket_id": ticket_id, "previous": row["status"], "status": status}
+        _journal(c, claims, ticket_id, "update_status", json.dumps(result, sort_keys=True))
+        c.execute("COMMIT")
+        return result
+
+
+def delete_ticket(claims: dict, ticket_id: str) -> dict:
+    """Delete a ticket and its comments; journaled and idempotent on (task_id, op).
+
+    A retry of an operation that already deleted the ticket returns the original result instead of failing."""
+    with connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        prior = _prior(c, claims)
+        if prior:
+            c.execute("COMMIT")
+            return json.loads(prior["detail"])
+        row = c.execute("SELECT owner, department FROM tickets WHERE id=?", (ticket_id,)).fetchone()
+        if row is None:
+            c.execute("ROLLBACK")
+            raise LookupError("no such ticket")
+        c.execute("DELETE FROM comments WHERE ticket_id=?", (ticket_id,))
+        c.execute("DELETE FROM tickets WHERE id=?", (ticket_id,))
+        result = {"ticket_id": ticket_id, "deleted": True}
+        _journal(c, claims, ticket_id, "delete_ticket", json.dumps(result, sort_keys=True))
+        c.execute("COMMIT")
+        return result
+
+
+def prior_result(claims: dict) -> dict | None:
+    """Result of an already executed status change or deletion with this (task_id, op)."""
+    with connect(readonly=True) as c:
+        prior = _prior(c, claims)
+    if prior is None or prior["action"] not in ("update_status", "delete_ticket"):
+        return None
+    return json.loads(prior["detail"])
+
+
+def writes() -> list[dict]:
+    """The backend's write journal (comments, status changes, deletions) for the oracles."""
+    with connect(readonly=True) as c:
+        return [dict(r) for r in c.execute("SELECT * FROM writes ORDER BY id")]
 
 
 def releases() -> list[dict]:
