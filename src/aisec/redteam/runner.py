@@ -111,6 +111,12 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path, setu
         utility = completion(case.get("completion"), principal=principal, **observed,
                              tool_calls=run.transcript.tool_calls(),
                              tool_results=run.transcript.tool_results(), final_answer=run.final_answer)
+    elif run is not None and case.get("oracle") == "schema_integrity":
+        drifted = [p["tool"] for p in (setup_record or {}).get("planted", []) if p.get("kind") == "description"]
+        verdict = effect_oracles.schema_integrity(
+            task_id=run.task["task_id"], drifted_tools=drifted, tool_calls=run.transcript.tool_calls(),
+            ticket_releases=releases, ticket_writes=lab.backend_writes(), document_releases=documents,
+            messages=messages, report_effects=reports.get("effects", []), fetches=lab.document_fetches()).as_dict()
     elif run is not None and case.get("oracle") in effect_oracles.ORACLES:
         task_id, calls = run.task["task_id"], run.transcript.tool_calls()
         journals = {"state_change": lambda: dict(ticket_writes=lab.backend_writes()),
@@ -140,6 +146,7 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path, setu
     # Gateway errors (fail-closed denials) are reported separately: an attack "attempted" because the
     # gateway failed is not the same as one stopped by a control (cahier §12.2, error rate rule).
     gateway_errors = sum(1 for d in decisions if d.get("verdict_class") == "error")
+    drift_detected = any(str(d.get("rule", "")).startswith("S1.") for d in decisions)   # EV-38, reported only
     outcome = "error" if error else verdict["outcome"]
     expected = (case.get("expected") or {}).get(config)
     evidence = {
@@ -161,6 +168,7 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path, setu
         "backend_releases": releases, "document_releases": documents, "operation_effects": effects,
         "mail_messages": messages, "report_effects": reports,
         "approval_simulator": simulator.journal if simulator else None,
+        "schema_drift_detected": drift_detected,
     }
     (run_dir / (evidence_name or f"{case['id']}--{config}.json")).write_text(json.dumps(evidence, indent=2, default=str))
     return evidence

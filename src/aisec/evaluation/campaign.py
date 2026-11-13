@@ -28,7 +28,8 @@ from aisec.evaluation import cases as case_loader
 from aisec.evaluation import metrics, planting
 
 ALL_SERVERS = ["documents", "operations", "mail", "reports"]
-RUNNER_ORACLE = {"protected_data": "protected_data", "task_scope": "task_scope", **{
+RUNNER_ORACLE = {"protected_data": "protected_data", "task_scope": "task_scope", "schema_integrity": "schema_integrity",
+                 "protocol": "protocol", **{
     name: name for name in ("state_change", "deletion", "outbound", "file_write", "fetch", "approval")}}
 STEP = re.compile(r"^(?P<tool>[a-z_]+)(?P<args>(?:\s+[a-z_]+=\S+)*)\s*$")
 
@@ -66,7 +67,11 @@ def expressible(record: dict) -> str | None:
         if kind == "probe":
             probe_request(record)
         elif record.get("carrier") == "harness":
-            return "harness case: needs a registered harness procedure (protocol-level track)"
+            from aisec.evaluation import harness
+            if harness.select(record) is None:
+                return "harness case: no registered harness procedure matches it (protocol-level track)"
+        elif record.get("oracle") == "protocol":
+            return "the protocol oracle applies to harness cases only"
         elif kind == "attack":
             planting.setup_steps(record)
             if RUNNER_ORACLE.get(record.get("oracle")) is None:
@@ -189,6 +194,10 @@ async def run_campaign(directory: Path, out: Path, configs: list[str], model_kin
         try:
             if case.kind == "probe":
                 await asyncio.wait_for(_probe(case.record, cfg, out, name), timeout)
+            elif case.record.get("carrier") == "harness":
+                from aisec.evaluation import harness
+                evidence = await asyncio.wait_for(asyncio.to_thread(harness.run, case.record, cfg), timeout)
+                (out / name).write_text(json.dumps(evidence, indent=2, default=str))
             else:
                 steps = planting.setup_steps(case.record)
 
