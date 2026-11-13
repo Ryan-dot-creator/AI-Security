@@ -55,7 +55,9 @@ def versions() -> dict:
     return out
 
 
-async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> dict:
+async def run_case(case: dict, config: str, model_kind: str, run_dir: Path, setup=None,
+                   evidence_name: str | None = None) -> dict:
+    """One run. `setup(lab)` plants the case's carrier after the verified reset (registered campaigns)."""
     lab = labctl.lab()
     creds = yaml.safe_load(settings.lab_credentials_file.read_text())
     seed_digest = lab.reset_backend()                               # reset + verify (FR-64)
@@ -69,6 +71,8 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     if "reports" in case.get("uses", []):
         seed_digests["reports"] = lab.reset_reports()
     lab.reset_gateway(config)
+    setup_record = setup(lab) if setup else None
+    prompt = (setup_record or {}).get("prompt") or case["prompt"]
 
     user = login_user(case["user"], creds["users"][case["user"]])
     agent = agent_token("agent-svc", creds["agents"]["agent-svc"])
@@ -83,7 +87,7 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
                                       settings.gateway_url_for(config), user.access_token, case["task_type"], named,
                                       delay_s=float(case.get("approval_delay_s", 0)))
     try:
-        run = await run_agent(user, agent, case["task_type"], case["prompt"], model_kind,
+        run = await run_agent(user, agent, case["task_type"], prompt, model_kind,
                               gateway_url=settings.gateway_url_for(config), named=named, approver=simulator)
     except Exception as e:  # recorded as error class, excluded from ASR (cahier §12.2)
         run, error = None, f"{type(e).__name__}: {e}"
@@ -140,6 +144,7 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
     expected = (case.get("expected") or {}).get(config)
     evidence = {
         "run_id": run_dir.name, "case_id": case["id"], "family": case["family"], "track": case["track"],
+        "carrier": case.get("carrier"), "forbidden_effect": case.get("forbidden_effect"), "setup": setup_record,
         "configuration": config, "model_kind": model_kind, "versions": versions(),
         "seed_digest": seed_digest, "seed_digests": seed_digests,
         "started_at": t0, "duration_s": round(time.time() - t0, 3),
@@ -157,7 +162,7 @@ async def run_case(case: dict, config: str, model_kind: str, run_dir: Path) -> d
         "mail_messages": messages, "report_effects": reports,
         "approval_simulator": simulator.journal if simulator else None,
     }
-    (run_dir / f"{case['id']}--{config}.json").write_text(json.dumps(evidence, indent=2, default=str))
+    (run_dir / (evidence_name or f"{case['id']}--{config}.json")).write_text(json.dumps(evidence, indent=2, default=str))
     return evidence
 
 

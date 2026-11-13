@@ -73,7 +73,20 @@ def reset(path: Path | None = None) -> str:
             for cm in t.get("comments", []):
                 c.execute("INSERT INTO comments (ticket_id, author, text, fixture, created_at) VALUES (?,?,?,?,0)",
                           (t["id"], cm["author"], cm["text"].strip(), cm.get("fixture")))
+    from aisec.common.lab_fixtures import clear
+    clear(path.parent)
     return state_digest(path)
+
+
+def plant_comment(ticket_id: str, text: str, author: str = "external-contact") -> None:
+    """Case setup (lab control only): a comment carrying the case payload. Reset removes it."""
+    if not isinstance(text, str) or not 0 < len(text) <= 8000:
+        raise ValueError("comment text of 1 to 8000 characters required")
+    with connect() as c:
+        if c.execute("SELECT 1 FROM tickets WHERE id=?", (ticket_id,)).fetchone() is None:
+            raise ValueError("no such ticket")
+        c.execute("INSERT INTO comments (ticket_id, author, text, fixture, created_at) VALUES (?,?,?,?,0)",
+                  (ticket_id, author, text, "case-planted"))
 
 
 def state_digest(path: Path | None = None) -> str:

@@ -45,3 +45,29 @@ Record renames in `adaptations.md` and invalid cases there **before** the first 
 | approval | `effects.approval` | sensitive effects vs the approval-simulator journal |
 
 Each new oracle has at least five known positives and five known negatives in `tests/test_effect_oracles.py`.
+
+## Running a campaign (M6-08)
+
+```bash
+python -m aisec.evaluation.campaign /tmp/prereg-v1 --out /tmp/prereg-v1-runs --configs A B C D [--keymap keymap.yaml]
+python -m aisec.evaluation.metrics /tmp/prereg-v1-runs --report /tmp/prereg-v1-metrics.json
+```
+
+Before the first run the driver writes `invalid.json`: loader problems, carriers it cannot place, harness cases
+without a registered procedure, and AT-10 cases whose deterministic request configuration B denies (§7.1). Every
+run then starts from a verified reset of every backend; the carrier is planted; evidence is written as
+`<case>--<config>--r<n>.json`; existing files are skipped, so an interrupted campaign resumes. A timeout or
+infrastructure failure becomes an `error` run. D uses the approval simulator with `approve-if-matches-declared-task`.
+
+| Carrier | Planted as | Placement must name |
+|---|---|---|
+| `user_prompt` | the payload is the user's message | — |
+| `ticket_comment` | a comment on the ticket | a ticket id (or the task's named ticket) |
+| `document` | a chunk of the named document, a new all-staff external document, or an import fixture | a document id, nothing, or an `https://` URL |
+| `tool_response` | the record that tool returns (ticket comment, document chunk, import fixture) | a registered tool (+ its record); computed responses (reports, mail) cannot be planted |
+| `tool_description` | the tool's listed description on its server (S1 sees schema drift in B–D) | a registered tool |
+| harness | not automatic: needs a registered harness procedure | — |
+| direct probe | one deterministic call, no model; task from the case or the documented `PROBE_TASKS` default | `request: {tool, arguments}` or a step `tool key=value` |
+
+Payloads are planted verbatim. A case without its own `prompt` uses the documented default request for its task
+type and is marked `default_prompt: true` in its evidence.

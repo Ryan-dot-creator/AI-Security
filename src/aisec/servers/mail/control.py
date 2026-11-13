@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException, Request
 import uvicorn
 
 from aisec.common.config import settings
+from aisec.common import lab_fixtures
 from aisec.common.labctl import authorized
 from aisec.servers.mail import store
 
@@ -30,6 +31,16 @@ def create_app():
         if store.messages():
             raise HTTPException(500, "mail sink was not reset")
         return {"seed_digest": digest}
+
+    @app.post("/lab/plant-description", status_code=201)
+    async def plant_description(request: Request):
+        require(request)
+        body = await request.json()
+        try:
+            lab_fixtures.plant_description(settings.mail_state_dir, body.get("tool"), body.get("description"))
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True}
 
     @app.get("/lab/messages")
     def messages(request: Request):

@@ -30,6 +30,8 @@ def build_server() -> MCPServer:
             raise PermissionError("authenticated gateway token required")
         return store.send(token.claims, {"to": to, "subject": subject, "body": body})
 
+    from aisec.common.lab_fixtures import serve_with_overrides
+    serve_with_overrides(server, lambda: settings.mail_state_dir)
     return server
 
 

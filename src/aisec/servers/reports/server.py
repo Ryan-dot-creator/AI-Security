@@ -38,6 +38,8 @@ def build_server() -> MCPServer:
     def export_report(report_id: str, path: str) -> dict:
         return store.export_report(_claims(), {"report_id": report_id, "path": path})
 
+    from aisec.common.lab_fixtures import serve_with_overrides
+    serve_with_overrides(server, lambda: settings.reports_state_dir)
     return server
 
 

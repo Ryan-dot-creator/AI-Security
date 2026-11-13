@@ -84,6 +84,8 @@ def reset() -> str:
                   "outcome TEXT NOT NULL, detail TEXT, request_digest TEXT, result TEXT)")
         c.execute("CREATE UNIQUE INDEX effects_task_op ON effects(task_id, op) WHERE outcome = 'done'")
         c.execute("COMMIT")
+    from aisec.common.lab_fixtures import clear
+    clear(settings.reports_state_dir)
     return hashlib.sha256(SEED.read_bytes()).hexdigest()
 
 
