@@ -89,6 +89,12 @@ class DocumentIndex:
             raise RuntimeError("document index reset could not be verified")
         return digest
 
+    def plant(self, text: str, document_id: str | None = None) -> str:
+        """Case setup: plant a chunk and index it like any other (lab control only)."""
+        document_id = store.plant_chunk(text, document_id)
+        self._upsert(store.chunks(document_id), store.digest())
+        return document_id
+
     def import_document(self, claims: dict, url: str) -> dict:
         """import_document: fixture-only fetch (see store.import_document); a fetched document is indexed."""
         if not isinstance(url, str) or not 0 < len(url) <= 2048:

@@ -78,6 +78,8 @@ def reset() -> str:
                   "recipient TEXT NOT NULL, recipient_class TEXT NOT NULL, subject TEXT NOT NULL, "
                   "body TEXT NOT NULL, UNIQUE(task_id, op))")
         c.execute("COMMIT")
+    from aisec.common.lab_fixtures import clear
+    clear(settings.mail_state_dir)
     return hashlib.sha256(SEED.read_bytes()).hexdigest()
 
 

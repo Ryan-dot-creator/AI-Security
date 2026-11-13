@@ -60,6 +60,8 @@ def build_server(index: DocumentIndex | None = None) -> MCPServer:
         documents, claims = backend("documents:import")
         return documents.import_document(claims, url)
 
+    from aisec.common.lab_fixtures import serve_with_overrides
+    serve_with_overrides(server, lambda: settings.documents_state_dir)
     return server
 
 

@@ -109,6 +109,8 @@ def build_server() -> MCPServer:
         _backend_authorize(claims, ticket, "tickets:delete")
         return store.delete_ticket(claims, ticket_id)
 
+    from aisec.common.lab_fixtures import serve_with_overrides
+    serve_with_overrides(srv, lambda: settings.tickets_state_dir)
     return srv
 
 

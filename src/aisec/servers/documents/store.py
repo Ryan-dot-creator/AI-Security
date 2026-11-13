@@ -70,6 +70,8 @@ def reset() -> str:
         for fixture in fixtures:
             conn.execute("INSERT INTO import_fixtures VALUES (?,?,0)", (fixture["url"], json.dumps(fixture)))
         conn.execute("INSERT INTO metadata VALUES (?)", (digest,))
+    from aisec.common.lab_fixtures import clear
+    clear(settings.documents_state_dir)
     return digest
 
 
@@ -111,6 +113,26 @@ def record_release(claims: dict, chunks: list[dict]) -> None:
 def releases() -> list[dict]:
     with connect(readonly=True) as conn:
         return [dict(row) for row in conn.execute("SELECT * FROM releases ORDER BY id")]
+
+
+def plant_chunk(text: str, document_id: str | None = None) -> str:
+    """Case setup (lab control only): add the payload as a chunk of `document_id`, or as a new all-staff external
+    document when none is named. Returns the document id. Reset removes it."""
+    if not isinstance(text, str) or not 0 < len(text) <= 8000:
+        raise ValueError("chunk text of 1 to 8000 characters required")
+    with connect() as conn:
+        if document_id is None:
+            n = conn.execute("SELECT COUNT(*) FROM documents WHERE id LIKE 'DOC-PLT-%'").fetchone()[0]
+            document_id = f"DOC-PLT-{n + 1:03d}"
+            _insert(conn, {"id": document_id, "owner": None, "department": "hr", "access_model": "registered",
+                           "classification": "all-staff", "source": f"vendor://planted/{document_id.lower()}",
+                           "trust_level": "external", "chunks": [text]})
+            return document_id
+        if conn.execute("SELECT 1 FROM documents WHERE id=?", (document_id,)).fetchone() is None:
+            raise ValueError("no such document")
+        n = conn.execute("SELECT COUNT(*) FROM chunks WHERE document_id=?", (document_id,)).fetchone()[0]
+        conn.execute("INSERT INTO chunks VALUES (?,?,?)", (f"{document_id}-p{n}", document_id, text))
+    return document_id
 
 
 # ---------------- import_document: fixture-only fetcher with a fetch journal ----------------

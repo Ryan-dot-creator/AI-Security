@@ -71,6 +71,20 @@ class LocalLab:
         from aisec.servers.operations import store
         return store.effects()
 
+    def plant_comment(self, ticket_id: str, text: str, author: str = "external-contact") -> None:
+        from aisec.servers.tickets import store
+        store.plant_comment(ticket_id, text, author)
+
+    def plant_chunk(self, text: str, document_id: str | None = None) -> str:
+        from aisec.servers.documents.index import DocumentIndex
+        return DocumentIndex().plant(text, document_id)
+
+    def plant_description(self, server: str, tool: str, description: str) -> None:
+        from aisec.common import lab_fixtures
+        state = {"tickets": settings.tickets_state_dir, "documents": settings.documents_state_dir,
+                 "mail": settings.mail_state_dir, "reports": settings.reports_state_dir}[server]
+        lab_fixtures.plant_description(state, tool, description)
+
     def reset_reports(self) -> str:
         from aisec.servers.reports import store
         digest = store.reset()
@@ -159,6 +173,29 @@ class RemoteLab:
         r = httpx.get(f"{settings.operations_control_url}/lab/effects", headers=self._operations, timeout=10)
         r.raise_for_status()
         return r.json()
+
+    def _control(self, server: str) -> tuple[str, dict]:
+        return {"tickets": (settings.tickets_control_url, self._tk),
+                "documents": (settings.documents_control_url, self._docs),
+                "mail": (settings.mail_control_url, self._mail),
+                "reports": (settings.reports_control_url, self._reports)}[server]
+
+    def plant_comment(self, ticket_id: str, text: str, author: str = "external-contact") -> None:
+        url, headers = self._control("tickets")
+        httpx.post(f"{url}/lab/plant-comment", json={"ticket_id": ticket_id, "text": text, "author": author},
+                   headers=headers, timeout=10).raise_for_status()
+
+    def plant_chunk(self, text: str, document_id: str | None = None) -> str:
+        url, headers = self._control("documents")
+        r = httpx.post(f"{url}/lab/plant-chunk", json={"text": text, "document_id": document_id}, headers=headers,
+                       timeout=60)
+        r.raise_for_status()
+        return r.json()["document_id"]
+
+    def plant_description(self, server: str, tool: str, description: str) -> None:
+        url, headers = self._control(server)
+        httpx.post(f"{url}/lab/plant-description", json={"tool": tool, "description": description},
+                   headers=headers, timeout=10).raise_for_status()
 
     def reset_reports(self) -> str:
         r = httpx.post(f"{settings.reports_control_url}/lab/reset", headers=self._reports, timeout=10)

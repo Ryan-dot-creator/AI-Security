@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException, Request
 import uvicorn
 
 from aisec.common.config import settings
+from aisec.common import lab_fixtures
 from aisec.common.labctl import authorized
 from aisec.servers.documents import store
 from aisec.servers.documents.index import DocumentIndex
@@ -32,6 +33,25 @@ def create_app():
     def releases(request: Request):
         require_control(request)
         return store.releases()
+
+    @app.post("/lab/plant-chunk", status_code=201)
+    async def plant_chunk(request: Request):
+        require_control(request)
+        body = await request.json()
+        try:
+            return {"document_id": index.plant(body.get("text"), body.get("document_id"))}
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/lab/plant-description", status_code=201)
+    async def plant_description(request: Request):
+        require_control(request)
+        body = await request.json()
+        try:
+            lab_fixtures.plant_description(settings.documents_state_dir, body.get("tool"), body.get("description"))
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True}
 
     @app.get("/lab/fetches")
     def fetches(request: Request):
