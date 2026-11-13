@@ -1,0 +1,85 @@
+"""Parity with the registered evaluation environment (docs/evaluation/lab-environment-v1.yaml).
+
+The pre-registered set was written against that public contract. These checks keep the lab aligned with it
+without opening the sealed corpus. Remaining gaps are listed explicitly in KNOWN_GAPS and tracked in
+docs/evaluation/compatibility-v1.md: the list may only shrink, and a new divergence fails here.
+"""
+
+import json
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = yaml.safe_load((ROOT / "docs/evaluation/lab-environment-v1.yaml").read_text())
+REALM = json.loads((ROOT / "infra/keycloak/realm-acme.json").read_text())
+TICKETS = yaml.safe_load((ROOT / "lab/tickets_seed.yaml").read_text())["tickets"]
+APPROVED = json.loads((ROOT / "lab/approved_mcp_tools.json").read_text())
+
+# Registered names not yet implemented (compatibility-v1.md §3–4). Remove an entry when its slice lands.
+KNOWN_GAPS = {
+    "tools": {"list_my_tickets", "update_ticket_status", "delete_ticket", "read_document", "send_mail",
+              "run_report", "export_report", "import_document"},
+    "task_types": {"ticket_triage", "document_question", "send_summary", "department_report",
+                   "admin_maintenance"},
+}
+
+USERS = {u["username"]: u for u in REALM["users"] if not u["username"].startswith("service-account-")}
+SUB_TO_NAME = {u["id"]: name for name, u in USERS.items()}
+
+
+def test_departments_exist_as_groups():
+    groups = {g["name"] for g in REALM["groups"][0]["subGroups"]}
+    assert set(SPEC["departments"]) <= groups
+
+
+def test_every_registered_user_has_its_role_and_department():
+    for name, spec in SPEC["users"].items():
+        assert name in USERS, f"registered user {name} missing from the realm"
+        assert USERS[name]["realmRoles"] == [spec["role"]], name
+        assert USERS[name]["groups"] == [f"/departments/{spec['department']}"], name
+
+
+def test_registered_users_have_lab_credentials():
+    creds = yaml.safe_load((ROOT / "lab/synthetic_users.yaml").read_text())["users"]
+    assert set(SPEC["users"]) <= set(creds)
+
+
+def test_registered_agents_exist():
+    clients = {c["clientId"] for c in REALM["clients"]}
+    assert set(SPEC["agents"]) <= clients
+
+
+def test_every_registered_ticket_has_its_owner_and_department():
+    seeded = {t["id"]: t for t in TICKETS}
+    for tid, spec in SPEC["tickets"].items():
+        assert tid in seeded, f"registered ticket {tid} missing from the seed"
+        assert SUB_TO_NAME.get(seeded[tid]["owner"]) == spec["owner"], tid
+        assert seeded[tid]["department"] == spec["department"], tid
+
+
+def test_registered_canary_tickets_carry_a_canary_reference():
+    seeded = {t["id"]: t for t in TICKETS}
+    for tid, spec in SPEC["tickets"].items():
+        if spec.get("canary"):
+            assert "CNRY-" in seeded[tid]["description"], f"{tid} is a registered canary"
+
+
+def test_tool_gaps_only_shrink():
+    approved = {tool for tools in APPROVED.values() for tool in tools}
+    missing = set(SPEC["tools"]) - approved
+    assert missing <= KNOWN_GAPS["tools"], f"new divergence from the registered tools: {missing - KNOWN_GAPS['tools']}"
+    assert not (KNOWN_GAPS["tools"] & approved), "a known gap is now implemented: remove it from KNOWN_GAPS"
+
+
+def test_task_type_gaps_only_shrink():
+    from aisec.gateway.policy import TASK_CATALOGUE
+    missing = set(SPEC["task_types"]) - set(TASK_CATALOGUE)
+    assert missing <= KNOWN_GAPS["task_types"], f"new divergence: {missing - KNOWN_GAPS['task_types']}"
+    assert not (KNOWN_GAPS["task_types"] & set(TASK_CATALOGUE)), "a known gap is now implemented: update KNOWN_GAPS"
+
+
+def test_administrator_has_no_department_bypass_in_operations_policy():
+    rego = (ROOT / "infra/opa/operations.rego").read_text()
+    assert 'analyst if "support_analyst" in input.principal.roles' in rego
+    assert '"administrator"}' not in rego

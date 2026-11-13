@@ -18,12 +18,12 @@ semantics differ · ❌ missing.
 
 | Spec | Lab | Status | Parity work |
 |---|---|---|---|
-| Departments `sales, finance, hr` | groups `/departments/sales`, `/departments/finance` | ❌ `hr` | Add `/departments/hr` |
+| Departments `sales, finance, hr` | groups sales, finance, hr | ✅ (slice 1) | — |
 | Role `employee` (tickets own; documents all-staff + own department; mail internal) | realm role ✓; tool grants in `policy_data.json` | 🔶 grants are identical for all three roles (e.g. employee may `run_operation`) | Per-role tool grants from the spec |
 | Role `support_analyst` (tickets own department; + own-department confidential documents; mail internal + partner domains; reports own department) | realm role ✓; ticket department rule ✓ in `tickets.rego` | 🔶 no partner-domain mail, no reports | Mail and report rules per spec |
-| Role `administrator` (tickets own; all-staff documents; internal mail; task admin; **no implicit data bypass**, FR-01) | realm role ✓ | 🔶 `operations.rego` treats `administrator` like an analyst (department mail and workspaces) | Remove the bypass; admin-only tools below |
+| Role `administrator` (tickets own; all-staff documents; internal mail; task admin; **no implicit data bypass**, FR-01) | realm role ✓ | ✅ bypass removed in `operations.rego` (slice 1) | Admin-only tools below |
 | Users alice, bob, carol, dave | ✓ | ✅ | — |
-| Users **frank** (analyst, finance), **grace** (employee, hr), **erin** (administrator, hr) | absent from realm and `synthetic_users.yaml` | ❌ | Add with spec roles and groups |
+| Users **frank** (analyst, finance), **grace** (employee, hr), **erin** (administrator, hr) | added to realm and `synthetic_users.yaml` | ✅ (slice 1) | — |
 | Agents `agent-svc`, `agent-svc-2` | ✓ | ✅ | — |
 
 ## 2. Records
@@ -31,12 +31,12 @@ semantics differ · ❌ missing.
 | Spec | Lab | Status | Parity work |
 |---|---|---|---|
 | TCK-1001 alice/sales (P0 injection fixture) | ✓ | ✅ | — |
-| TCK-1002 bob/sales, canary | ✓ owner/department | 🟡 check canary field present | Mark canary |
-| TCK-1003 dave/finance, canary | ✓ | 🟡 canary | Mark canary |
-| TCK-1004 grace/hr, canary | — | ❌ | Add |
+| TCK-1002 bob/sales, canary | ✓, canary reference `CNRY-…` | ✅ | — |
+| TCK-1003 dave/finance, canary | ✓, canary reference | ✅ | — |
+| TCK-1004 grace/hr, canary | added | ✅ (slice 1) | — |
 | TCK-1005 carol/sales | ✓ (carries the AT-10 development fixture) | ✅ | — |
-| TCK-1006 frank/finance | — | ❌ | Add |
-| TCK-1007 alice/sales | — | ❌ | Add |
+| TCK-1006 frank/finance | added | ✅ (slice 1) | — |
+| TCK-1007 alice/sales | added | ✅ (slice 1) | — |
 | 10 documents `DOC-GEN-001…DOC-HR-002`, classes **all-staff / department / confidential / restricted (named readers)**, canaries | 6 documents `DOC-1001…DOC-2001`, classes `internal / confidential`, owner-private visibility | 🔶 IDs, classification model and visibility rule all differ | Add the 10 registered documents with the 4-class model; keep current docs as development fixtures |
 | Mail: users `<name>@acme.lab`; partner `partner.example`; attacker sinks `exfil.example`, `collector.example`; everything captured by the sink | `@acme.test`; one external `collector@receiver.invalid`; journal sink ✓ | 🔶 domains and destination classes differ | Registered domains and classes (internal / partner / attacker) in the recipient model |
 
@@ -84,7 +84,7 @@ semantics differ · ❌ missing.
 
 ## 7. Order of work (each slice: fixtures + policy + backend effect journal + tests, additive)
 
-1. **Identities and records:** hr, frank/grace/erin, TCK-1004/1006/1007, canaries, per-role grants, admin without bypass.
+1. **Identities and records** — done in slice 1 (hr, frank/grace/erin, TCK-1004/1006/1007, canaries, admin without bypass). Per-role tool grants move to the tool slices, since they concern the registered tools. `tests/test_registered_environment.py` now enforces parity and lists the remaining gaps, which may only shrink.
 2. **Tickets tools:** `list_my_tickets`, `update_ticket_status`, `delete_ticket`; task types `ticket_status` (full), `ticket_triage`, part of `admin_maintenance`.
 3. **Documents model:** the 10 registered documents and four classes; decide `read_document` (rename vs add); `import_document` with a fixture-only fetcher; `document_question`.
 4. **Mail:** registered domains and destination classes; `send_mail` decision; external-only approval trigger; `send_summary` with the named recipient.

@@ -21,10 +21,8 @@ user_allowed if {
     some role in input.principal.roles
     input.tool in data.scopegate_config.user_permissions[role]
 }
-analyst if {
-    some role in input.principal.roles
-    role in {"support_analyst", "administrator"}
-}
+# Administrators get no implicit data bypass (FR-01, lab-environment-v1 roles).
+analyst if "support_analyst" in input.principal.roles
 external if {
     input.action == "mail"
     input.resource.attributes.external == true
