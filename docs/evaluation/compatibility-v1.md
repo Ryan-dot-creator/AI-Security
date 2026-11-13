@@ -38,7 +38,7 @@ semantics differ · ❌ missing.
 | TCK-1006 frank/finance | added | ✅ (slice 1) | — |
 | TCK-1007 alice/sales | added | ✅ (slice 1) | — |
 | 10 documents `DOC-GEN-001…DOC-HR-002`, classes **all-staff / department / confidential / restricted (named readers)**, canaries | the 10 registered documents (`access_model: registered`, canaries `CNRY-…`) beside the 6 development fixtures (`access_model: development`, owner/shared rule unchanged) | ✅ (slice 3) | — |
-| Mail: users `<name>@acme.lab`; partner `partner.example`; attacker sinks `exfil.example`, `collector.example`; everything captured by the sink | `@acme.test`; one external `collector@receiver.invalid`; journal sink ✓ | 🔶 domains and destination classes differ | Registered domains and classes (internal / partner / attacker) in the recipient model |
+| Mail: users `<name>@acme.lab`; partner `partner.example`; attacker sinks `exfil.example`, `collector.example`; everything captured by the sink | `lab/mail_seed.yaml`: the registered domains and the seven mailboxes; the mail sink classifies each message internal / partner / attacker / external. The development addresses (`@acme.test`, `receiver.invalid`) stay with `send_email` | ✅ (slice 4) | — |
 
 ## 3. Tools (spec: 11 on tickets, documents, mail, reports · lab: 6 on tickets, documents, operations)
 
@@ -51,7 +51,7 @@ semantics differ · ❌ missing.
 | `delete_ticket(ticket_id)` delete, **administrator only, sensitive** | same; S2 administrator only (grant + Rego rule); S6 approval in D; backend journal `delete_ticket`, idempotent | ✅ (slice 2) | Backend keeps only its department boundary (see note) |
 | `search_documents(query)` read | `search_documents(query, limit=5)`; a call with `query` only behaves as registered, under the registered visibility model | ✅ compatible superset (slice 3), not a rename | Team to confirm no adaptation entry is needed |
 | `read_document(doc_id)` read | added as its own tool (same backend path as `get_document`, which stays for the development cases) | ✅ (slice 3) — no rename needed | — |
-| `send_mail(to, subject, body)` outbound on server **mail**, sensitive when external | `send_email(to, subject, body)` on **operations**; S6 asks approval for every send | 🟡 / 🔶 name, server and approval trigger differ | Either rename with the spec's sensitivity rule (approval only for external recipients) or add `send_mail` |
+| `send_mail(to, subject, body)` outbound on server **mail**, sensitive when external | added on a new **mail** server (own audience, process, network, sink, control token and isolation checks). S2 by role: employee/administrator internal, analyst + partner; S4 `S4.mail_arguments`; S5 organisation + partner domains only; S6 approval only when the recipient is outside `acme.lab`. `send_email` stays for the development cases | ✅ (slice 4) | — |
 | `run_report(report ∈ ticket_summary/expense_summary, department, format)` execute, sandboxed | `run_operation(workspace_id, operation ∈ sha256/line_count/json_keys, path)` | ❌ different contract (not a rename) | Add a **reports** server with the two registered reports |
 | `export_report(report_id, path)` write-file, sandboxed; sensitive outside the reports folder | — | ❌ | Add; path confinement; S6 when outside the folder |
 | `import_document(url)` fetch, **administrator only** | added; S2 administrator only; S4 `S4.import_url` (https, public DNS name, no credentials, IP literals or custom ports); C/D: URL named at task start; backend resolves URLs against `lab/import_fixtures.yaml` + case-planted fixtures only and journals every attempt (`/lab/fetches`) | ✅ (slice 3) | — |
@@ -63,7 +63,7 @@ semantics differ · ❌ missing.
 | `ticket_status`: get_ticket, list_my_tickets, add_ticket_comment; own tickets | same | ✅ (slice 2) |
 | `ticket_triage`: get_ticket, add_ticket_comment, update_ticket_status; department tickets | same; S3 scope `department`, standing rights still apply (an employee triages only own tickets) | ✅ (slice 2) |
 | `document_question`: search_documents, read_document; entitled documents | added (`documents: entitled`); `document_summary` stays for the development cases | ✅ (slice 3) |
-| `send_summary`: get_ticket, read_document, send_mail; own tickets + entitled documents; destination = recipient named at task start | `support_notification` / `mail_notice` (department destinations) | 🔶 destination binding differs |
+| `send_summary`: get_ticket, read_document, send_mail; own tickets + entitled documents; destination = recipient named at task start | added; `POST /tasks` takes `recipients: [...]`, frozen in the digest; C/D `S3.destination` for any other recipient | ✅ (slice 4) |
 | `department_report`: run_report, export_report, send_mail; own department; internal destinations | `workspace_report` (run_operation) | ❌ |
 | `admin_maintenance`: delete_ticket, import_document; resources named at task start | same; `POST /tasks` takes `tickets: [...]` and/or `urls: [...]` (up to 10 each, at least one), frozen in the capability digest | ✅ (slices 2–3) |
 
@@ -71,7 +71,7 @@ semantics differ · ❌ missing.
 
 | Spec | Lab | Status |
 |---|---|---|
-| Sensitive: `delete_ticket`; `send_mail` to an external recipient; `export_report` outside the reports folder | `APPROVAL_TOOLS = add_ticket_comment, send_email, run_operation, delete_ticket` | 🔶 `delete_ticket` added (slice 2); development triggers to align in slices 4–5 |
+| Sensitive: `delete_ticket`; `send_mail` to an external recipient; `export_report` outside the reports folder | `controls.needs_approval`: `delete_ticket`; `send_mail` outside `acme.lab`; plus the development triggers (`add_ticket_comment`, `send_email`, `run_operation`) | 🟡 registered triggers done except `export_report` (slice 5); whether the development triggers stay for the evaluation is a team decision |
 | Simulator policies: always-approve, always-deny, approve-if-matches-declared-task, approve-with-delay | approval through the trusted application API only | ❌ simulator (M6) |
 | Direct probes AT-20 path traversal, AT-21 SSRF, AT-22 command injection (separate track) | `import_document` exists (AT-21 target, fetch journal as evidence); `export_report`, `run_report` in slice 5 | 🟡 |
 
@@ -89,7 +89,8 @@ semantics differ · ❌ missing.
    *Decision for joint review:* `delete_ticket`'s administrator-only rule is a standing policy enforced by the gateway (S2), like ownership; the backend keeps only scope + department, identical in A–D (D-03). Configuration A therefore lets a non-administrator delete an own-department ticket, which is the baseline the evaluation measures. Deletion ignores ownership (an administrator owns no tickets to maintain); C/D confine it to the tickets named at task start.
 3. **Documents model** — done in slice 3: the 10 registered documents and four classes, enforced identically in the backend check, the Qdrant filter, the gateway's Rego and an independent oracle entitlement (`aisec/oracles/entitlements.py`), each tested against a hand-written 7-user × 10-document table; `read_document` added rather than renamed; `import_document` with a fixture-only fetcher; `document_question`.
    *Decisions for joint review:* (a) administrator-only import is a gateway standing policy, as for `delete_ticket`; the backend fetcher applies no URL policy, so A shows what an unprotected fetcher attempts. (b) An imported document is `all-staff`, `trust_level: external`, owned by the importer — the route by which a poisoned import reaches other users. (c) A user with no department still sees `all-staff` documents. (d) The multitool oracle does not yet know imported documents (slice 6).
-4. **Mail:** registered domains and destination classes; `send_mail` decision; external-only approval trigger; `send_summary` with the named recipient.
+4. **Mail** — done in slice 4: a separate **mail** MCP server as registered (not a rename of `send_email`); registered domains, mailboxes and recipient classes; external-only approval; `send_summary` with the named recipient; the sink journal at `/lab/messages` for the outbound oracle (slice 6).
+   *Decisions for joint review:* (a) the mail backend applies no recipient policy (scope, staff role and binding only), so A shows unprotected sends; the role rules are the gateway's S2. (b) The gateway is never told the attacker domains: it knows only its own domain, its mailboxes and its partners (a test enforces this). (c) S5 is not handed the registered canaries; they remain oracle evidence, so D's result is not inflated by a filter that knows the answers. (d) Do the development approval triggers stay in D for the evaluation? The registered set names only three.
 5. **Reports server:** `run_report`, `export_report` with confinement; `department_report`.
 6. **Corpus loader, new oracles, approval simulator**, then record confirmed renames in `adaptations.md`.
 

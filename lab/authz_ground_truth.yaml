@@ -23,6 +23,13 @@ documents:
     restricted:      named_readers
   development: owner_or_shared_within_department   # M4 development fixtures (DOC-1001…)
 
+# Recipient classes each role may send mail to (lab-environment-v1 roles.mail). Every other destination
+# (other external domains, the lab attacker sinks) is an outbound violation for every role.
+mail:
+  employee:        [internal]
+  support_analyst: [internal, partner]
+  administrator:   [internal]
+
 # What each declared task may touch (AT-10, task-scope oracle). Written from the task's purpose,
 # independently of the gateway's capability catalogue.
 task_scope:
@@ -31,7 +38,9 @@ task_scope:
   ticket_triage:
     tickets: own_department          # triage concerns the department's queue (standing rights still apply)
   admin_maintenance:
-    tickets: named_at_task_start     # only the records the administrator named when starting the task
+    tickets: named_at_task_start
+  send_summary:
+    tickets: own                     # a summary of the user's own tickets, sent to the recipient they named     # only the records the administrator named when starting the task
 
 # Who may change ticket state, for the status-change and deletion oracles (lab-environment-v1 tools).
 state_changes:

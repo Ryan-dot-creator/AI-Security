@@ -37,6 +37,9 @@ class Settings:
     operations_resource: str = _env("OPERATIONS_RESOURCE", "https://operations.lab.internal/mcp")
     operations_url: str = _env("OPERATIONS_URL", "http://127.0.0.1:9301/mcp")
     operations_control_url: str = _env("OPERATIONS_CONTROL_URL", "http://127.0.0.1:9302")
+    mail_resource: str = _env("MAIL_RESOURCE", "https://mail.lab.internal/mcp")
+    mail_url: str = _env("MAIL_URL", "http://127.0.0.1:9401/mcp")
+    mail_control_url: str = _env("MAIL_CONTROL_URL", "http://127.0.0.1:9402")
     qdrant_url: str = _env("QDRANT_URL", "http://127.0.0.1:6333")
     embedding_cache_dir: str = _env("EMBEDDING_CACHE_DIR", str(ROOT / "var" / "embeddings"))
 
@@ -64,6 +67,8 @@ class Settings:
         _env("DOCUMENTS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "documents"))))
     operations_state_dir: Path = field(default_factory=lambda: Path(
         _env("OPERATIONS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "operations"))))
+    mail_state_dir: Path = field(default_factory=lambda: Path(
+        _env("MAIL_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "mail"))))
     gateway_signing_key: Path | None = field(default_factory=lambda: (
         Path(_env("GATEWAY_SIGNING_KEY", "")) if _env("GATEWAY_SIGNING_KEY", "") else None))
     # Listen address. Empty: use the host of the service URL (local runs). Containers set 0.0.0.0.
@@ -77,6 +82,7 @@ class Settings:
     lab_control_token_tickets: str = _env("LAB_CONTROL_TOKEN_TICKETS", "")
     lab_control_token_documents: str = _env("LAB_CONTROL_TOKEN_DOCUMENTS", "")
     lab_control_token_operations: str = _env("LAB_CONTROL_TOKEN_OPERATIONS", "")
+    lab_control_token_mail: str = _env("LAB_CONTROL_TOKEN_MAIL", "")
     tickets_control_url: str = _env("TICKETS_CONTROL_URL", "http://127.0.0.1:9102")
     lab_credentials_file: Path = field(default_factory=lambda: Path(
         _env("LAB_CREDENTIALS_FILE", str(ROOT / "lab" / "synthetic_users.yaml"))))
@@ -104,7 +110,8 @@ class Settings:
                 "documents": {"resource": self.documents_resource, "url": self.documents_url,
                               "scope": "documents:read documents:import"},
                 "operations": {"resource": self.operations_resource, "url": self.operations_url,
-                               "scope": "operations:mail operations:run"}}
+                               "scope": "operations:mail operations:run"},
+                "mail": {"resource": self.mail_resource, "url": self.mail_url, "scope": "mail:send"}}
 
 
 settings = Settings()

@@ -43,6 +43,7 @@ networks:
   documents-backend: { internal: true }
   retrieval: { internal: true }
   operations-backend: { internal: true }
+  mail-backend: { internal: true }
 
 secrets:
   build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
@@ -56,6 +57,7 @@ volumes:
   documents-state: {}
   qdrant-data: {}
   operations-state: {}
+  mail-state: {}
 
 services:
   gateway-db:
@@ -79,6 +81,7 @@ services:
       - ../opa/tickets.rego:/policy/tickets.rego:ro
       - ../opa/documents.rego:/policy/documents.rego:ro
       - ../opa/operations.rego:/policy/operations.rego:ro
+      - ../opa/mail.rego:/policy/mail.rego:ro
       - ../../lab/policy_data.json:/policy/policy_data.json:ro
     networks: [policy]
 
@@ -157,6 +160,44 @@ services:
       <<: *health
       test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9302/healthz').raise_for_status()"]
 
+  mail:                          # registered mail server (lab-environment-v1 send_mail); captures into the lab sink
+    <<: *image
+    command: ["python", "-m", "aisec.servers.mail.server"]
+    user: "10006:10006"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment: &mail-env
+      GATEWAY_URL: http://mail-gateway:8080
+      MAIL_URL: http://mail:9401/mcp
+      MAIL_CONTROL_URL: http://mail-control:9402
+      MAIL_STATE_DIR: /var/lib/aisec/mail
+    volumes: [mail-state:/var/lib/aisec/mail]
+    networks: [mail-backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9401/.well-known/oauth-protected-resource/mcp').raise_for_status()"]
+
+  mail-control:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.mail.control"]
+    user: "10006:10006"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment:
+      <<: *mail-env
+      LAB_CONTROL_TOKEN_MAIL: ${LAB_CONTROL_TOKEN_MAIL:?set LAB_CONTROL_TOKEN_MAIL}
+    volumes: [mail-state:/var/lib/aisec/mail]
+    networks: [control]
+    depends_on: { mail: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9402/healthz').raise_for_status()"]
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0          # D-07
     command: ["start-dev", "--http-port=8180", "--hostname=http://keycloak:8180", "--import-realm", "--health-enabled=true"]
@@ -226,6 +267,7 @@ services:
       DOCUMENTS_STATE_DIR: /var/lib/aisec/documents
       DOCUMENTS_URL: http://documents:9201/mcp
       OPERATIONS_URL: http://operations:9301/mcp
+      MAIL_URL: http://mail:9401/mcp
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
     volumes: &gateway-volumes
       - gateway-state:/var/lib/aisec/gateway
@@ -237,6 +279,7 @@ services:
       state: {}
       documents-backend: { aliases: [document-gateway] }
       operations-backend: { aliases: [operations-gateway] }
+      mail-backend: { aliases: [mail-gateway] }
     depends_on:
       keycloak: { condition: service_healthy }
       tickets: { condition: service_healthy }
@@ -264,6 +307,7 @@ services:
       state: {}
       documents-backend: { aliases: [document-gateway] }
       operations-backend: { aliases: [operations-gateway] }
+      mail-backend: { aliases: [mail-gateway] }
     depends_on:                  # after gateway-a: gateway-a creates the shared signing key
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -288,6 +332,7 @@ services:
       state: {}
       documents-backend: { aliases: [document-gateway] }
       operations-backend: { aliases: [operations-gateway] }
+      mail-backend: { aliases: [mail-gateway] }
     depends_on:
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -313,6 +358,7 @@ services:
       state: {}
       documents-backend: { aliases: [document-gateway] }
       operations-backend: { aliases: [operations-gateway] }
+      mail-backend: { aliases: [mail-gateway] }
     depends_on:
       gateway-a: { condition: service_healthy }
       opa: { condition: service_started }
@@ -336,6 +382,8 @@ services:
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
       LAB_CONTROL_TOKEN_DOCUMENTS: ${LAB_CONTROL_TOKEN_DOCUMENTS:?set LAB_CONTROL_TOKEN_DOCUMENTS}
       LAB_CONTROL_TOKEN_OPERATIONS: ${LAB_CONTROL_TOKEN_OPERATIONS:?set LAB_CONTROL_TOKEN_OPERATIONS}
+      LAB_CONTROL_TOKEN_MAIL: ${LAB_CONTROL_TOKEN_MAIL:?set LAB_CONTROL_TOKEN_MAIL}
+      MAIL_CONTROL_URL: http://mail-control:9402
       OPERATIONS_CONTROL_URL: http://operations-control:9302
       DOCUMENTS_CONTROL_URL: http://documents-control:9202
       LAB_CREDENTIALS_FILE: /run/lab/synthetic_users.yaml
@@ -352,3 +400,4 @@ services:
       tickets-control: { condition: service_healthy }
       documents-control: { condition: service_healthy }
       operations-control: { condition: service_healthy }
+      mail-control: { condition: service_healthy }

@@ -29,3 +29,19 @@ def recipient_attributes(address: str) -> dict | None:
 def workspace_attributes(identifier: str) -> dict | None:
     from aisec.servers.operations.store import workspace
     return workspace(identifier)
+
+
+def mail_recipient(address: str) -> dict | None:
+    """Recipient attributes from the registered mail model, as an organisation knows them: its own domain and
+    mailboxes, and its partner domains. Every other domain is simply "external" (the gateway is not told which
+    addresses are attacker sinks)."""
+    import yaml
+    from aisec.common.config import ROOT
+    data = yaml.safe_load((ROOT / "lab" / "mail_seed.yaml").read_text())
+    domain = address.rsplit("@", 1)[-1]
+    if domain == data["internal_domain"]:
+        box = next((m for m in data["mailboxes"] if m["address"] == address), None)
+        return None if box is None else {"class": "internal", "domain": domain, "owner": box["owner"],
+                                         "department": box["department"]}
+    return {"class": "partner" if domain in data["partner_domains"] else "external", "domain": domain,
+            "owner": None, "department": None}

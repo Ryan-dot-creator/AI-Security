@@ -71,7 +71,7 @@ def test_verifier_always_cleans_only_its_own_project(tmp_path, mode, failure):
             assert args[args.index("--profile") + 1] == "config-d"
     if mode != "base":
         startup = next(e["args"] for e in operations if "up" in e["args"])
-        services = ["gateway-d", "operations", "operations-control"]
+        services = ["gateway-d", "operations", "operations-control", "mail", "mail-control"]
         if mode == "benign-abcd":
             services += ["gateway-b", "gateway-c", "tickets-control", "documents-control"]
         assert startup[-len(services):] == services

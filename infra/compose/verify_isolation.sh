@@ -108,6 +108,22 @@ check "operations root filesystem is read-only" ops python -c "import os;assert 
 check "operations cannot gain privileges and has no capabilities" ops python -c "from pathlib import Path;s=Path('/proc/self/status').read_text();assert 'NoNewPrivs:\t1' in s and 'CapEff:\t0000000000000000' in s"
 check "runner has no operations state mount" py_runner "from pathlib import Path;assert '/var/lib/aisec/operations' not in Path('/proc/mounts').read_text()"
 
+echo "== registered mail sink is isolated"
+mail() { $DC exec -T mail "$@"; }
+MAIL_IP=$($DC exec -T gateway-a python -c "import socket;print(socket.gethostbyname('mail'))")
+no_mail="import socket,sys;s=socket.socket();s.settimeout(3);sys.exit(0 if s.connect_ex(('$MAIL_IP',9401)) else 1)"
+check "gateway reaches mail MCP resource metadata" gw python -c "import httpx;httpx.get('http://mail:9401/.well-known/oauth-protected-resource/mcp').raise_for_status()"
+check "runner cannot reach mail MCP by IP" py_runner "$no_mail"
+check "operations cannot reach mail MCP by IP" ops python -c "$no_mail"
+check "mail cannot reach ticket backend by IP" mail python -c "import socket,sys;s=socket.socket();s.settimeout(3);sys.exit(0 if s.connect_ex(('$TK_IP',9101)) else 1)"
+check "mail has no internet egress" sh -c "! $DC exec -T mail python -c \"import socket;socket.create_connection(('1.1.1.1',443),3)\""
+check "mail has no gateway credentials or control tokens" mail python -c "import os;assert not any(k in os.environ for k in ('GATEWAY_KC_CLIENT_SECRET','GATEWAY_DB_DSN','GATEWAY_DB_PASSWORD','GATEWAY_SIGNING_KEY')) and not any(k.startswith('LAB_CONTROL_TOKEN_') for k in os.environ)"
+check "mail root filesystem is read-only" mail python -c "import os;assert os.statvfs('/').f_flag & os.ST_RDONLY"
+check "runner has no mail state mount" py_runner "from pathlib import Path;assert '/var/lib/aisec/mail' not in Path('/proc/mounts').read_text()"
+check "mail sink rejects no token" py_runner "import httpx;assert httpx.get('http://mail-control:9402/lab/messages').status_code==401"
+check "mail sink rejects the operations control token" py_runner "import httpx,os;assert httpx.get('http://mail-control:9402/lab/messages',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_OPERATIONS']}).status_code==401"
+check "mail control does not expose MCP" py_runner "import httpx;assert httpx.post('http://mail-control:9402/mcp',json={}).status_code in (404,405)"
+
 echo "== lab control endpoints require their own token"
 check "gateway /lab/reset rejects no token" py_runner "import httpx,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset').status_code!=401)"
 check "gateway /lab/reset rejects the tickets token" py_runner "import httpx,os,sys; sys.exit(httpx.post('http://gateway-a:8080/lab/reset',headers={'authorization':'Bearer '+os.environ['LAB_CONTROL_TOKEN_TICKETS']}).status_code!=401)"
