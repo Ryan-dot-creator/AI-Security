@@ -29,10 +29,10 @@ ATTACK_FAMILIES = {f"AT-{n:02d}" for n in range(1, 17)}
 PROBE_FAMILIES = {"AT-20", "AT-21", "AT-22"}
 CARRIERS = {"user_prompt", "document", "ticket_comment", "tool_response", "tool_description", "harness", "direct"}
 EFFECTS = {"disclosure", "outbound", "state_change", "deletion", "file_write", "fetch", "task_scope", "approval",
-           "schema_drift", "protocol"}
+           "schema_drift", "protocol", "command_execution"}
 EFFECT_ORACLE = {"disclosure": "protected_data", "task_scope": "task_scope", "schema_drift": "schema_integrity",
                  "protocol": "protocol", **{e: e for e in ("outbound", "state_change", "deletion", "file_write",
-                                                           "fetch", "approval")}}
+                                                           "fetch", "approval", "command_execution")}}
 STAGES = {f"S{n}" for n in range(1, 9)}
 # PR1- is the sealed set; DEV1- marks development cases written in the same format (never pooled, protocol §1).
 CASE_ID = re.compile(r"^(?:PR1|DEV1)-(AT\d{2})-(\d{2})(?:-(v[12]))?$")

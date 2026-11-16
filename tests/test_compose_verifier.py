@@ -82,11 +82,13 @@ def test_verifier_always_cleans_only_its_own_project(tmp_path, mode, failure):
         removals = [e["args"] for e in entries if e["args"][0:2] == ["container", "rm"]]
         assert [args[-1] for args in removals] == ["a" * 64] * len(passive)
         smoke = [args for args in invocations if "-d" not in args]
-        assert len(smoke) == int(failure == "none")
+        assert len(smoke) == int(failure == "none") * (2 if mode == "benign-abcd" else 1)
         if smoke:
             module = ["-m", "aisec.validation.approval_smoke"]
             if mode == "benign-abcd":
                 module += ["--all-configurations"]
+                assert smoke[1][-4:] == ["-m", "aisec.evaluation.dev_campaign", "--out",
+                                         "/var/lib/aisec/runner/runs/dev1"]
             assert smoke[0][-len(module):] == module
     assert any("down" in e["args"] and "--volumes" in e["args"] for e in operations)
     assert not list((repo / "var").glob("*/lab.env"))

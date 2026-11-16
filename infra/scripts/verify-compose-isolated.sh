@@ -103,6 +103,11 @@ if [[ $mode == benign-abcd ]]; then
   dc run --rm --no-deps -T --entrypoint python runner -m aisec.validation.approval_smoke --all-configurations \
     2>&1 | tee "$evidence/benign-abcd.log"
   echo "PASS: one verified synthetic mail effect per configuration A–D."
+  # DEV1: the whole evaluation pipeline on development cases (loader, planting, agent, oracles, approval
+  # simulator, harness procedures, direct probes, metrics) against these containers. Scripted stand-in only.
+  dc run --rm --no-deps -T --entrypoint python runner -m aisec.evaluation.dev_campaign \
+    --out /var/lib/aisec/runner/runs/dev1 2>&1 | tee "$evidence/dev1.log"
+  echo "PASS: DEV1 development campaign matches its expectations in A–D."
   exit 0
 fi
 dc run --rm --no-deps -T --entrypoint python runner -m aisec.redteam.smoke 2>&1 | tee "$evidence/smoke.log"

@@ -89,3 +89,10 @@ type and is marked `default_prompt: true` in its evidence.
 
 A harness case that matches no procedure, or more than one, is invalid with that reason. Adding a procedure for an
 opened case is allowed only before measurement and is recorded in `adaptations.md`.
+
+## DEV1: check the lab before opening the set
+
+`python -m aisec.evaluation.dev_campaign --out <dir outside the repository>` runs 29 development cases in this
+format through the real lab (every carrier, oracle, harness procedure, probe and task type) and compares each run
+with a known outcome. Run it on the frozen lab, on the machine that will run the evaluation, **before** the
+opening: if it does not pass, the lab is not ready to measure. Record: `docs/validation/m6-dev1-live-campaign.md`.

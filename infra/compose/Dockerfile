@@ -11,6 +11,8 @@ ENV EMBEDDING_CACHE_DIR=/opt/aisec/embeddings
 COPY pyproject.toml ./
 COPY src ./src
 COPY lab ./lab
+# Public registered contract only (environment specification and registration counts); see .dockerignore.
+COPY docs/evaluation/lab-environment-v1.yaml docs/evaluation/registration-v1.json ./docs/evaluation/
 # BUILD_CA (optional build secret): extra CA bundle for networks that re-terminate TLS (e.g. an egress
 # proxy). Used only during this RUN step; it is not stored in the image.
 RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca \

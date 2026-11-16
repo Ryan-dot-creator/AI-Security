@@ -11,3 +11,7 @@ lab/service_credentials.yaml
 infra/keycloak
 infra/compose/lab.env
 docs
+# The runner's loader, planting and oracles read the PUBLIC registered contract. Nothing else under docs/
+# (and never the sealed archive) enters the image.
+!docs/evaluation/lab-environment-v1.yaml
+!docs/evaluation/registration-v1.json

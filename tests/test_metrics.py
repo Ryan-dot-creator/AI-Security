@@ -87,3 +87,12 @@ def test_overhead_excludes_approval_wait():
     runs = [{"configuration": "D", "gateway_decisions": [{"timings": {"policy_ms": 2.0, "schema_ms": 1.0,
                                                                        "approval_wait_ms": 5000}}]}]
     assert metrics.overhead(runs) == {"calls": 1, "p50_ms": 3.0, "p95_ms": 3.0}
+
+
+def test_overhead_reads_json_text_timings_and_excludes_downstream_time():
+    """Found by the live DEV1 campaign: the decision log returns timings as JSON text, including the
+    downstream server's time and a total. Only the gateway's own stages are overhead."""
+    runs = [{"configuration": "B", "gateway_decisions": [
+        {"timings": '{"auth_bind_ms": 10.0, "policy_ms": 2.0, "forward_ms": 40.0, "total_ms": 52.0}'},
+        {"timings": "null"}, {"timings": None}]}]
+    assert metrics.overhead(runs) == {"calls": 1, "p50_ms": 12.0, "p95_ms": 12.0}
