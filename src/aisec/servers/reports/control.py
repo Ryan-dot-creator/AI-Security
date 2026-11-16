@@ -47,6 +47,11 @@ def create_app():
         require(request)
         return store.effects()
 
+    @app.get("/lab/reports")
+    def reports(request: Request):
+        require(request)
+        return store.reports()
+
     @app.get("/lab/files")
     def files(request: Request):
         require(request)

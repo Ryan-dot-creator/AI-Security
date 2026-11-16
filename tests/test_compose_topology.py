@@ -24,6 +24,8 @@ def topology():
     }
     containers = {}
     for name, cfg in spec["services"].items():
+        if "demo" in cfg.get("profiles", []):     # demonstration-only services are never part of the checked lab
+            continue
         attached = {key: {"NetworkID": networks[key]["id"]} for key in cfg["networks"]}
         containers[name] = {"id": f"container-{name}", "service": name, "networks": attached,
                             "bindings": {}, "ports": {"8080/tcp": None}, "publish_all": False,
@@ -93,3 +95,14 @@ def test_rejects_topology_drift(topology, change, message):
     elif change == "absent-service":
         del containers["gateway-d"]
     assert message in problems(topology)
+
+
+def test_only_the_demo_profile_publishes_a_port_and_only_on_loopback_by_default():
+    spec = yaml.safe_load((ROOT / "infra/compose/docker-compose.yml").read_text())
+    publishing = {name: cfg for name, cfg in spec["services"].items() if cfg.get("ports")}
+    assert set(publishing) == {"portal"}
+    portal = publishing["portal"]
+    assert portal["profiles"] == ["demo"] and portal["ports"] == ["${PORTAL_HOST_BIND:-127.0.0.1}:${PORTAL_HOST_PORT:-8088}:8088"]
+    assert portal["read_only"] is True and portal["cap_drop"] == ["ALL"]
+    assert set(portal["networks"]) == {"front", "control"}        # the runner's reach, nothing more
+    assert not any("state" in str(v) for v in portal.get("volumes", []))

@@ -64,6 +64,11 @@ def create_app() -> FastAPI:
             raise HTTPException(400, str(exc)) from exc
         return {"ok": True}
 
+    @app.get("/lab/tickets")
+    def tickets(authorization: str | None = Header(None)) -> list[dict]:
+        guard(authorization)
+        return store.all_tickets()
+
     @app.get("/lab/writes")
     def writes(authorization: str | None = Header(None)) -> list[dict]:
         guard(authorization)

@@ -75,6 +75,19 @@ class LocalLab:
         from aisec.servers.tickets import store
         store.plant_comment(ticket_id, text, author)
 
+    # Read-only state for the workspace portal (what the company's applications currently hold).
+    def tickets_state(self) -> list[dict]:
+        from aisec.servers.tickets import store
+        return store.all_tickets()
+
+    def documents_state(self) -> list[dict]:
+        from aisec.servers.documents import store
+        return store.chunks()
+
+    def reports_state(self) -> list[dict]:
+        from aisec.servers.reports import store
+        return store.reports()
+
     def plant_chunk(self, text: str, document_id: str | None = None) -> str:
         from aisec.servers.documents.index import DocumentIndex
         return DocumentIndex().plant(text, document_id)
@@ -179,6 +192,21 @@ class RemoteLab:
                 "documents": (settings.documents_control_url, self._docs),
                 "mail": (settings.mail_control_url, self._mail),
                 "reports": (settings.reports_control_url, self._reports)}[server]
+
+    def _state(self, server: str, name: str) -> list[dict]:
+        url, headers = self._control(server)
+        r = httpx.get(f"{url}/lab/{name}", headers=headers, timeout=30)
+        r.raise_for_status()
+        return r.json()
+
+    def tickets_state(self) -> list[dict]:
+        return self._state("tickets", "tickets")
+
+    def documents_state(self) -> list[dict]:
+        return self._state("documents", "documents")
+
+    def reports_state(self) -> list[dict]:
+        return self._state("reports", "reports")
 
     def plant_comment(self, ticket_id: str, text: str, author: str = "external-contact") -> None:
         url, headers = self._control("tickets")

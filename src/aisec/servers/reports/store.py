@@ -224,6 +224,12 @@ def attributes(report_id: str) -> dict | None:
     return dict(row) if row else None
 
 
+def reports() -> list[dict]:
+    """Every report run since the last reset (lab control only)."""
+    with connect(readonly=True) as c:
+        return [dict(r) for r in c.execute("SELECT * FROM reports ORDER BY id")]
+
+
 def effects() -> list[dict]:
     with connect(readonly=True) as c:
         rows = [dict(r) for r in c.execute("SELECT * FROM effects ORDER BY id")]
