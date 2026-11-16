@@ -417,7 +417,7 @@ services:
     profiles: [runner]
     entrypoint: ["python", "-m", "aisec.redteam.runner"]
     user: "10003:10003"
-    environment:
+    environment: &harness-env
       LAB_CONTROL: remote
       KC_BASE: http://keycloak:8180
       LAB_HTTP_COOKIE_HOSTS: keycloak         # headless login over plain HTTP, isolated lab only
@@ -452,3 +452,36 @@ services:
       operations-control: { condition: service_healthy }
       mail-control: { condition: service_healthy }
       reports-control: { condition: service_healthy }
+
+  portal:                        # ACME Workspace (demonstration only): the visible applications, the
+    <<: *image                   # assistant and the security lens. A client like the runner; never started
+    profiles: [demo]             # by the evaluation or the isolation checks.  docker compose --profile demo up -d portal
+    command: ["python", "-m", "aisec.portal"]
+    user: "10003:10003"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment:
+      <<: *harness-env
+      PORTAL_BIND: 0.0.0.0
+      PORTAL_PORT: "8088"
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+    volumes:
+      - ../../lab/synthetic_users.yaml:/run/lab/synthetic_users.yaml:ro
+    ports:                       # loopback by default: reach it through an SSH or SSM tunnel, never the internet
+      - "${PORTAL_HOST_BIND:-127.0.0.1}:${PORTAL_HOST_PORT:-8088}:8088"
+    networks: [front, control]
+    depends_on:
+      gateway-a: { condition: service_healthy }
+      gateway-b: { condition: service_healthy }
+      gateway-c: { condition: service_healthy }
+      tickets-control: { condition: service_healthy }
+      documents-control: { condition: service_healthy }
+      mail-control: { condition: service_healthy }
+      reports-control: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:8088/healthz').raise_for_status()"]

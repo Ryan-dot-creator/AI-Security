@@ -53,6 +53,11 @@ def create_app():
             raise HTTPException(400, str(exc)) from exc
         return {"ok": True}
 
+    @app.get("/lab/documents")
+    def documents(request: Request):
+        require_control(request)
+        return store.chunks()
+
     @app.get("/lab/fetches")
     def fetches(request: Request):
         require_control(request)

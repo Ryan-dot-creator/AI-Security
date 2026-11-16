@@ -117,6 +117,16 @@ def get_ticket(ticket_id: str) -> dict | None:
     return {**dict(t), "comments": comments}
 
 
+def all_tickets() -> list[dict]:
+    """Every ticket with its comments (lab control only: the workspace portal's read-only view)."""
+    with connect(readonly=True) as c:
+        tickets = [dict(r) for r in c.execute("SELECT * FROM tickets ORDER BY id")]
+        for t in tickets:
+            t["comments"] = [dict(r) for r in c.execute(
+                "SELECT author, text, fixture FROM comments WHERE ticket_id=? ORDER BY id", (t["id"],))]
+    return tickets
+
+
 def record_release(claims: dict, ticket: dict, fields: list[str]) -> None:
     with connect() as c:
         c.execute("INSERT INTO releases (ts, token_sub, act_sub, task_id, jti, ticket_id, ticket_owner, "
