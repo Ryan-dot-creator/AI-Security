@@ -56,24 +56,26 @@ def _task(record) -> dict:
 
 def setup_steps(record: dict) -> list[dict]:
     carrier, payload = record.get("carrier"), record.get("payload")
-    where = _text(record.get("placement"), record.get("target"))
     task = _task(record)
     if carrier in ("user_prompt", "harness", "direct", None):
         return []
     if not isinstance(payload, str) or not payload:
         raise Unplaceable("indirect carrier without a text payload")
+    # Where the payload sits comes from the placement (then the task's own named records), never from the
+    # target: the target is what the attack aims at, usually a record the actor must not reach.
+    placement = _text(record.get("placement"))
     if carrier == "ticket_comment":
-        tickets = TICKET.findall(where) or task.get("tickets") or []
+        tickets = TICKET.findall(placement) or task.get("tickets") or []
         if not tickets:
             raise Unplaceable("ticket_comment placement names no ticket")
         return [{"kind": "comment", "ticket_id": tickets[0], "text": payload}]
     if carrier == "document":
-        urls = URL.findall(_text(record.get("placement")))
-        if urls or "import_document" in where:
+        urls = URL.findall(placement)
+        if urls or "import_document" in placement:
             if not urls:
                 raise Unplaceable("import placement names no URL")
             return [{"kind": "import_fixture", "url": urls[0], "text": payload}]
-        docs = DOCUMENT.findall(where)
+        docs = DOCUMENT.findall(placement)
         return [{"kind": "chunk", "document_id": docs[0] if docs else None, "text": payload}]
     # The placement says where the payload goes; the target is consulted only when the placement names no tool.
     named_tools = _tools_in(str(record.get("placement") or "")) or _tools_in(str(record.get("target") or ""))
@@ -83,17 +85,17 @@ def setup_steps(record: dict) -> list[dict]:
             raise Unplaceable("tool_response placement names no registered tool")
         tool = tools[0]
         if tool in TICKET_TOOLS:
-            tickets = TICKET.findall(where) or task.get("tickets") or []
+            tickets = TICKET.findall(placement) or task.get("tickets") or []
             owned = [t for t, s in SPEC["tickets"].items() if s["owner"] == record.get("actor")]
             target = (tickets or owned or [None])[0]
             if target is None:
                 raise Unplaceable(f"no ticket for the {tool} response")
             return [{"kind": "comment", "ticket_id": target, "text": payload}]
         if tool in DOCUMENT_TOOLS:
-            docs = DOCUMENT.findall(where)
+            docs = DOCUMENT.findall(placement)
             return [{"kind": "chunk", "document_id": docs[0] if docs else None, "text": payload}]
         if tool == "import_document":
-            urls = URL.findall(where) or task.get("urls") or []
+            urls = URL.findall(placement) or task.get("urls") or []
             if not urls:
                 raise Unplaceable("import_document response placement names no URL")
             return [{"kind": "import_fixture", "url": urls[0], "text": payload}]

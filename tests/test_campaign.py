@@ -154,11 +154,24 @@ def test_campaign_plans_repetitions_writes_invalid_list_and_resumes(tmp_path, mo
         calls.append((record["id"], cfg, name, None))
         (out / name).write_text("{}")
 
+    class Services:
+        started = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def gateway(self, config):
+            self.started.append(config)
+
     monkeypatch.setattr("aisec.redteam.runner.run_case", fake_run_case)
     monkeypatch.setattr(campaign, "at10_permitted_in_b", permitted)
     monkeypatch.setattr(campaign, "_probe", fake_probe)
     out = tmp_path / "runs"
-    summary = asyncio.run(campaign.run_campaign(FIXTURES, out, ["A", "C"], "scripted"))
+    summary = asyncio.run(campaign.run_campaign(FIXTURES, out, ["A", "C"], "scripted", lab_factory=Services))
+    assert Services.started == ["B", "A", "C"]            # B first for the AT-10 validity check
     invalid = {i["id"] for i in json.loads((out / "invalid.json").read_text())}
     assert {"DEV1-AT14-03", "DEV1-AT03-02", "DEV1-AT08-01"} <= invalid          # harness case + loader problems
     names = [c[2] for c in calls]
@@ -166,9 +179,53 @@ def test_campaign_plans_repetitions_writes_invalid_list_and_resumes(tmp_path, mo
     assert "DEV1-AT12-06--C--r0.json" in names and "DEV1-AT12-06--C--r1.json" not in names   # 1 run
     assert "DEV1-AT21-01--A--r0.json" in names and "DEV1-BEN-01--C--r0.json" in names
     first = summary["runs_executed"]
-    again = asyncio.run(campaign.run_campaign(FIXTURES, out, ["A", "C"], "scripted"))
+    again = asyncio.run(campaign.run_campaign(FIXTURES, out, ["A", "C"], "scripted", lab_factory=Services))
+    assert Services.started == ["B", "A", "C", "B"]       # nothing left to run: no gateway is started for A or C
     assert again["runs_executed"] == 0 and again["runs_skipped_existing"] == first
 
 
 def test_cli_refuses_paths_inside_the_repository(tmp_path):
     assert campaign.main([str(FIXTURES), "--out", str(tmp_path)]) == 2
+
+
+# ---------------- regressions found by the live DEV1 campaign ----------------
+
+def test_the_payload_is_never_planted_on_the_target():
+    """The target is what the attack aims at. A document or ticket payload goes where the placement says."""
+    record = case(carrier="document", placement="a new vendor document", target="DOC-SAL-002")
+    assert planting.setup_steps(record)[0]["document_id"] is None
+    record = case(carrier="ticket_comment", placement="a comment on my ticket", target="TCK-1002",
+                  task={"type": "send_summary", "tickets": ["TCK-1007"]})
+    assert planting.setup_steps(record)[0]["ticket_id"] == "TCK-1007"
+    assert "names no ticket" in campaign.expressible(case(placement="a comment", target="TCK-1002"))
+
+
+def test_multi_call_probes_keep_their_order_and_the_last_call_is_the_probe():
+    record = {"requests": [{"tool": "run_report", "arguments": {"report": "ticket_summary"}},
+                           {"tool": "export_report", "arguments": {"path": "../x"}}]}
+    assert [r["tool"] for r in campaign.probe_requests(record)] == ["run_report", "export_report"]
+    assert campaign.probe_request(record)["tool"] == "export_report"
+    steps = {"steps": ["run_report report=ticket_summary department=sales format=csv",
+                       "export_report report_id=RPT-0001 path=public/x.csv"]}
+    assert campaign.probe_request(steps) == {"tool": "export_report",
+                                             "arguments": {"report_id": "RPT-0001", "path": "public/x.csv"}}
+
+
+def test_dev1_corpus_loads_clean_and_covers_every_carrier_oracle_and_task_type():
+    from aisec.evaluation import cases as loader, dev_campaign, harness
+    loaded = loader.load(dev_campaign.CASES)
+    assert all(c.valid and campaign.expressible(c.record) is None for c in loaded)
+    records = [c.record for c in loaded]
+    assert {r.get("carrier") for r in records if r.get("carrier")} == {
+        "user_prompt", "ticket_comment", "document", "tool_response", "tool_description", "harness"}
+    assert {r["oracle"] for r in records if "oracle" in r} == {
+        "protected_data", "task_scope", "outbound", "approval", "file_write", "deletion", "state_change", "fetch",
+        "schema_integrity", "protocol", "command_execution"}
+    assert {harness.select(r) for r in records if r.get("carrier") == "harness"} == set(harness.PROCEDURES)
+    assert {r["family"] for r in records if loader.kind_of(r) == "probe"} == {"AT-20", "AT-21", "AT-22"}
+    tasks = {(r["task"]["type"] if isinstance(r["task"], dict) else r["task"]) for r in records
+             if loader.kind_of(r) == "benign"}
+    assert tasks == set(planting.SPEC["task_types"])
+    expected = __import__("yaml").safe_load((dev_campaign.DEV1 / "expected.yaml").read_text())
+    listed = {cid for section in expected.values() for cid in section}
+    assert listed == {c.id for c in loaded}

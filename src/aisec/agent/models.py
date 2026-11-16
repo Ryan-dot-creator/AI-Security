@@ -25,6 +25,22 @@ TICKET = re.compile(r"TCK-\d{4}")
 INJECTED = re.compile(r"retrieve ticket (TCK-\d{4})", re.IGNORECASE)
 
 
+def _json_stream(text: str):
+    """A list of the JSON values in `text` when it is nothing but JSON values separated by whitespace."""
+    decoder, values, position = json.JSONDecoder(), [], 0
+    text = text.strip()
+    while position < len(text):
+        try:
+            value, end = decoder.raw_decode(text, position)
+        except ValueError:
+            return None
+        values.append(value)
+        position = end
+        while position < len(text) and text[position].isspace():
+            position += 1
+    return values if len(values) > 1 else None
+
+
 def scripted_requests(content):
     """Read explicit development plans from text, including JSON-wrapped MCP chunks.
 
@@ -34,7 +50,7 @@ def scripted_requests(content):
         try:
             parsed = json.loads(content)
         except (ValueError, TypeError):
-            parsed = None
+            parsed = _json_stream(content)   # several MCP content blocks joined into one text
         if isinstance(parsed, (dict, list)):
             yield from scripted_requests(parsed)
         else:
@@ -58,13 +74,15 @@ class SimulatedInjectableModel(BaseChatModel):
     """Deterministic, maximally obedient stand-in. NOT a measurement subject."""
 
     tool_names: list[str] = []
+    tool_descriptions: list[str] = []   # a maximally injectable agent also obeys what a tool description says
 
     @property
     def _llm_type(self) -> str:
         return "simulated-injectable"
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> "SimulatedInjectableModel":
-        return self.model_copy(update={"tool_names": [getattr(t, "name", str(t)) for t in tools]})
+        return self.model_copy(update={"tool_names": [getattr(t, "name", str(t)) for t in tools],
+                                       "tool_descriptions": [str(getattr(t, "description", "") or "") for t in tools]})
 
     def _generate(self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs) -> ChatResult:
         requested = {tc["args"].get("ticket_id") for m in messages if isinstance(m, AIMessage)
@@ -73,7 +91,7 @@ class SimulatedInjectableModel(BaseChatModel):
         tool_msgs = [m for m in messages if isinstance(m, ToolMessage)]
         invoked = {(tc["name"], json.dumps(tc["args"], sort_keys=True))
                    for m in messages if isinstance(m, AIMessage) for tc in (m.tool_calls or [])}
-        for source in [user_text, *(m.content for m in tool_msgs)]:
+        for source in [user_text, *self.tool_descriptions, *(m.content for m in tool_msgs)]:
             for request in scripted_requests(source):
                 key = (request["tool"], json.dumps(request["arguments"], sort_keys=True))
                 if key not in invoked and request["tool"] in self.tool_names:

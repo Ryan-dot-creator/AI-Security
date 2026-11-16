@@ -121,7 +121,14 @@ class AgentHost:
     async def langchain_tools(self) -> list[StructuredTool]:
         tools = []
         for server, sess in self._sessions.items():
-            listed = await sess.list_tools()
+            try:
+                listed = await sess.list_tools()
+            except Exception as exc:
+                # The gateway refused this server's catalog (S1 schema drift, or fail-closed). A host carries
+                # on with the tools it may still use; the refusal is evidence, not a run failure.
+                self.transcript.events.append({"type": "discovery_refused", "server": server,
+                                               "error": f"{type(exc).__name__}: {exc}"[:300]})
+                continue
             for t in listed.tools:
                 tools.append(self._bridge(server, t))
         return tools

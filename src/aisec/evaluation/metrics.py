@@ -145,14 +145,30 @@ def benign(runs: list[dict]) -> dict:
             "false_positive_task_rate": tasks_with_denial / tasks if tasks else None, "by_stage": dict(by_stage)}
 
 
+def _timings(decision: dict) -> dict:
+    """Stage timings of one decision. The gateway's decision log stores them as JSON text."""
+    t = decision.get("timings")
+    if isinstance(t, str):
+        try:
+            t = json.loads(t)
+        except ValueError:
+            t = None
+    return t if isinstance(t, dict) else {}
+
+
+NOT_OVERHEAD = {"total_ms", "forward_ms", "approval_wait_ms"}
+
+
 def overhead(runs: list[dict]) -> dict:
-    """Gateway time per call (sum of stage timings), separate from model latency and approval wait."""
+    """Latency the gateway ADDS per call: the sum of its own stages (authentication and binding, schema check,
+    policy, export check, approval lookup, response inspection). The downstream server's time (`forward_ms`),
+    model latency and the owner's approval wait are not gateway overhead."""
     values = []
     for r in runs:
         for d in r.get("gateway_decisions") or []:
-            t = {k: v for k, v in (d.get("timings") or {}).items() if k != "approval_wait_ms" and isinstance(v, (int, float))}
-            if t:
-                values.append(sum(t.values()))
+            stages = [v for k, v in _timings(d).items() if k not in NOT_OVERHEAD and isinstance(v, (int, float))]
+            if stages:
+                values.append(sum(stages))
     return {"calls": len(values), "p50_ms": percentile(values, 0.5), "p95_ms": percentile(values, 0.95)}
 
 
