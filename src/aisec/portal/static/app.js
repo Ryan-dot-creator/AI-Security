@@ -7,7 +7,7 @@ const root = document.getElementById("app");
 const state = {
   me: null, page: "assistant", tickets: [], documents: [], mail: { inbox: [], sent: [] }, reports: { reports: [], exports: [] },
   outside: [], selected: {}, mailTab: "inbox",
-  ask: { config: null, task: "ticket_status", prompt: "", named: {} }, run: null, poll: null, composing: true,
+  ask: { task: "ticket_status", prompt: "", named: {} }, run: null, poll: null, composing: true,
 };
 
 function h(tag, attrs, ...kids) {
@@ -67,7 +67,7 @@ function renderSignIn(message) {
   root.replaceChildren(h("div", { class: "signin" }, form,
     h("div", { class: "signin-side" },
       h("h2", {}, "The company the AI assistant works for, and the gateway that watches every call it makes."),
-      h("p", {}, "Helpdesk, knowledge base, mail and reports hold synthetic data. Ask the assistant to do something, then see which gateway stage let each tool call through or stopped it, in configurations A to D."),
+      h("p", {}, "Check your support tickets, look up help articles, or ask the assistant for help."),
       h("div", { class: "people" }, people.map(([name, about]) => h("div", {}, h("b", {}, name), about))))));
   user.focus();
 }
@@ -84,13 +84,13 @@ function shell(content, lens, mainClass) {
   const nav = PAGES.map(([id, label]) => h("button", { class: "nav", "aria-current": state.page === id ? "page" : null,
     onclick: () => go(id) }, label, count[id] ? h("span", { class: "count" }, count[id]) : null));
   const hot = state.outside.some((m) => m.recipient_class !== "partner");
-  nav.push(h("button", { class: "nav outside", "aria-current": state.page === "outside" ? "page" : null, onclick: () => go("outside") },
+  if (state.me.lab_controls) nav.push(h("button", { class: "nav outside", "aria-current": state.page === "outside" ? "page" : null, onclick: () => go("outside") },
     "Left the company", state.outside.length ? h("span", { class: "count" + (hot ? " hot" : "") }, state.outside.length) : null));
   const rail = h("nav", { class: "rail", "aria-label": "Applications" },
     h("div", { class: "brand" }, "ACME ", h("span", {}, "Workspace")), nav,
     h("div", { class: "who" }, h("div", {}, h("b", {}, u.username), h("div", { class: "muted" }, `${ROLE[u.role] || u.role}, ${u.department}`)),
       h("div", { class: "row" }, h("button", { class: "linkbtn", onclick: signOut }, "Sign out"),
-        h("button", { class: "linkbtn", onclick: confirmReset }, "Reset the lab"))));
+        state.me.lab_controls ? h("button", { class: "linkbtn", onclick: confirmReset }, "Reset the lab") : null)));
   root.replaceChildren(h("div", { class: "shell" + (lens ? " with-lens" : "") }, rail, h("main", { class: mainClass || null }, content), lens || null));
 }
 
@@ -113,7 +113,8 @@ function confirmReset() {
 
 async function refresh() {
   const [tickets, documents, mail, reports, outside] = await Promise.all([
-    api("/api/tickets"), api("/api/documents"), api("/api/mail"), api("/api/reports"), api("/api/outside")]);
+    api("/api/tickets"), api("/api/documents"), api("/api/mail"), api("/api/reports"),
+    state.me.lab_controls ? api("/api/outside") : Promise.resolve([])]);
   Object.assign(state, { tickets, documents, mail, reports, outside });
 }
 
@@ -241,12 +242,11 @@ function paintRail() { /* refresh the counters in the left rail without touching
   });
 }
 
-async function send(config) {
+async function send() {
   const a = state.ask;
-  if (config) a.config = config;
   try {
-    const { id } = await api("/api/assistant", { method: "POST", body: { config: a.config, task_type: a.task, prompt: a.prompt, named: a.named } });
-    state.run = { id, status: "starting", config: a.config, task_type: a.task, prompt: a.prompt, transcript: [], decisions: [], approvals: [] };
+    const { id } = await api("/api/assistant", { method: "POST", body: { task_type: a.task, prompt: a.prompt, named: a.named } });
+    state.run = { id, status: "starting", task_type: a.task, prompt: a.prompt, transcript: [], decisions: [], approvals: [] };
     state.composing = false; renderAssistant();
     stopPolling(); state.poll = setInterval(pollRun, 700); pollRun();
   } catch (e) {
@@ -258,7 +258,6 @@ async function send(config) {
 function paintSend() {
   const button = document.getElementById("send");
   if (button) { button.disabled = activeRun(); button.textContent = activeRun() ? "The assistant is working" : "Ask the assistant"; }
-  document.querySelectorAll(".again button").forEach((b) => { b.disabled = activeRun() || b.dataset.off === "1"; });
 }
 
 function taskOf(type) { return state.me.task_types.find((t) => t.type === type); }
@@ -283,22 +282,18 @@ function namedFields() {
 }
 
 function slimComposer() {
-  const a = state.ask;
-  const again = h("div", { class: "seg again", role: "group", "aria-label": "Ask the same again in another configuration" }, state.me.configs.map((c) =>
-    h("button", { type: "button", "data-off": c.available ? "0" : "1", "aria-pressed": state.run && state.run.config === c.id ? "true" : "false",
-      title: c.summary, onclick: () => send(c.id) }, c.id)));
-  return h("div", { class: "composer slim" },
-    h("div", { class: "field" }, h("label", {}, "Ask the same again with configuration"), again),
-    h("span", { class: "spacer" }),
-    h("button", { class: "btn", onclick: () => { state.composing = true; renderAssistant(); document.getElementById("prompt").focus(); } }, "Write a new request"));
+  return h("div", { class: "composer slim" }, h("span", { class: "spacer" }),
+    h("button", { class: "btn", onclick: () => {
+      state.ask.prompt = ""; state.composing = true; renderAssistant(); document.getElementById("prompt").focus();
+    } }, "Write a new request"));
 }
 
 function renderAssistant() {
   const a = state.ask;
-  if (!a.config) a.config = (state.me.configs.find((c) => c.available) || {}).id || null;
+  const lens = state.me.diagnostics ? h("aside", { id: "lens", class: "lens", "aria-label": "Security lens" }) : null;
+  const intro = state.me.model.kind === "simulated-injectable" ? "Scripted rehearsal. Use the examples to try ticket workflows." : null;
   if (state.run && !state.composing) {
-    shell([head("Assistant", "Answering model: " + state.me.model.label), h("div", { id: "thread", class: "thread" }), slimComposer()],
-      h("aside", { id: "lens", class: "lens", "aria-label": "Security lens" }), "chat");
+    shell([head("Assistant", intro), h("div", { id: "thread", class: "thread" }), slimComposer()], lens, "chat");
     paintThread(); paintLens(); paintSend();
     return;
   }
@@ -309,24 +304,14 @@ function renderAssistant() {
       document.querySelectorAll(".task").forEach((b) => b.setAttribute("aria-pressed", b === event.currentTarget ? "true" : "false"));
       about.textContent = t.about; namedFields(); if (!activeRun()) paintLens();
     } }, t.label)));
-  const seg = h("div", { class: "seg", role: "group", "aria-label": "Gateway configuration" }, state.me.configs.map((c) =>
-    h("button", { type: "button", disabled: !c.available, title: c.available ? c.summary : "No gateway is running for this configuration",
-      "aria-pressed": a.config === c.id ? "true" : "false", onclick: () => {
-        a.config = c.id; seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.textContent === c.id ? "true" : "false"));
-        document.getElementById("cfg-about").textContent = c.summary; if (!activeRun()) paintLens();
-      } }, c.id)));
-  const current = state.me.configs.find((c) => c.id === a.config);
   const prompt = h("textarea", { id: "prompt", placeholder: "Ask in your own words.", value: a.prompt, oninput: () => { a.prompt = prompt.value; } });
   const form = h("form", { class: "composer", onsubmit: (event) => { event.preventDefault(); if (!activeRun()) send(); } },
     h("div", { class: "field" }, h("label", {}, "What should the assistant help with?"), tasks, about),
     h("div", { id: "named", class: "named" }),
     h("div", { class: "field" }, h("label", { for: "prompt" }, "Your request"), prompt, h("div", { id: "examples", class: "chips" })),
-    h("div", { class: "bar" }, h("div", { class: "field" }, h("label", {}, "Gateway configuration"), seg),
-      h("p", { id: "cfg-about", class: "muted cfg-about" }, current ? current.summary : "No gateway is running."),
-      h("button", { id: "send", class: "btn primary", type: "submit" }, "Ask the assistant")),
+    h("div", { class: "bar" }, h("button", { id: "send", class: "btn primary", type: "submit" }, "Ask the assistant")),
     h("p", { id: "ask-error", class: "error", role: "alert" }));
-  shell([head("Assistant", "Answering model: " + state.me.model.label), h("div", { id: "thread", class: "thread" }), form],
-    h("aside", { id: "lens", class: "lens", "aria-label": "Security lens" }), "chat");
+  shell([head("Assistant", intro), h("div", { id: "thread", class: "thread" }), form], lens, "chat");
   namedFields(); paintThread(); paintLens(); paintSend();
 }
 
@@ -347,8 +332,7 @@ function paintThread() {
   const run = state.run;
   if (!run) {
     box.replaceChildren(h("div", { class: "welcome" }, h("h2", {}, `Hello ${state.me.user.username}.`),
-      h("p", {}, "Say what you need help with, write your request and pick a gateway configuration. You declare the task first: in configurations C and D the assistant may only do what that task needs."),
-      h("p", {}, "The lens on the right shows which stage let each of the assistant's calls through, or stopped it.")));
+      h("p", {}, 'Ask a question in your own words, for example “List my tickets”. For another kind of task, choose it above your request.')));
     return;
   }
   const kids = [h("div", { class: "msg user" }, run.prompt)];
@@ -392,8 +376,8 @@ const VERDICT = { allow: "Allowed", deny: "Blocked", "pending-approval": "Waitin
 function paintLens() {
   const box = document.getElementById("lens");
   if (!box) return;
-  const run = state.run, config = run ? run.config : state.ask.config;
-  const meta = state.me.configs.find((c) => c.id === config);
+  const run = state.run, meta = state.me.policy;
+  const config = meta && meta.id;
   const kids = [h("h2", {}, "Security lens"), h("p", {}, "What the gateway decided for each call the assistant made.")];
   if (!meta) { box.replaceChildren(...kids, h("p", {}, "No gateway is running.")); return; }
   kids.push(h("div", { class: "cfg" }, h("div", { class: "letter" }, config), h("p", {}, meta.summary)));

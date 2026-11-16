@@ -387,7 +387,7 @@ services:
 
   gateway-d:
     <<: *image
-    profiles: [config-d]
+    profiles: [config-d, demo]
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
     group_add: ["10100", "10101", "10102"]
@@ -466,6 +466,8 @@ services:
       <<: *harness-env
       PORTAL_BIND: 0.0.0.0
       PORTAL_PORT: "8088"
+      PORTAL_DIAGNOSTICS: ${PORTAL_DIAGNOSTICS:-0}
+      MODEL_KIND: ${MODEL_KIND:-openai-compatible}
       MODEL_BASE_URL: ${MODEL_BASE_URL:-}
       MODEL_NAME: ${MODEL_NAME:-}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
@@ -475,9 +477,7 @@ services:
       - "${PORTAL_HOST_BIND:-127.0.0.1}:${PORTAL_HOST_PORT:-8088}:8088"
     networks: [front, control]
     depends_on:
-      gateway-a: { condition: service_healthy }
-      gateway-b: { condition: service_healthy }
-      gateway-c: { condition: service_healthy }
+      gateway-d: { condition: service_healthy }
       tickets-control: { condition: service_healthy }
       documents-control: { condition: service_healthy }
       mail-control: { condition: service_healthy }

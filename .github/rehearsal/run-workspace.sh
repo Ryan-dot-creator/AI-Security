@@ -10,7 +10,7 @@ project="scopegate-workspace-${inputs##*.}"
 project=${project,,}
 envfile="$inputs/lab.env"
 export LAB_IMAGE="$project:local" BUILD_CA_BUNDLE="$build_ca"
-export PORTAL_HOST_BIND=127.0.0.1 PORTAL_HOST_PORT=18088 MODEL_KIND=simulated-injectable
+export PORTAL_HOST_BIND=127.0.0.1 PORTAL_HOST_PORT=18088 MODEL_KIND=simulated-injectable PORTAL_DIAGNOSTICS=1
 
 dc() {
   docker compose -p "$project" --env-file "$envfile" \

@@ -28,6 +28,7 @@ from aisec.portal import assistant, views
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "acme_session"
+PORTAL_POLICY = "D"
 SESSION_TTL_S = 8 * 3600
 MAX_FAILED_LOGINS, FAILED_WINDOW_S = 5, 60
 MODEL_LABELS = {"simulated-injectable": "Scripted stand-in (obeys every instruction it reads)",
@@ -49,18 +50,17 @@ class Session:
         return self.user
 
 
-def gateways() -> dict[str, str]:
-    """Reachable gateway per configuration. With one local gateway, only its own configuration is offered."""
-    found = {}
-    for config in "ABCD":
-        url = settings.gateway_url_for(config)
-        try:
-            actual = httpx.get(f"{url}/healthz", timeout=2).json().get("config")
-        except (httpx.HTTPError, ValueError):
-            continue
-        if actual == config:
-            found[config] = url
-    return found
+def protected_gateway_url() -> str:
+    """The employee endpoint only uses D, including when its gateway is unavailable."""
+    url = settings.gateway_url_for(PORTAL_POLICY)
+    try:
+        response = httpx.get(f"{url}/healthz", timeout=2)
+        payload = response.raise_for_status().json()
+        if isinstance(payload, dict) and payload.get("config") == PORTAL_POLICY:
+            return url
+    except (httpx.HTTPError, ValueError):
+        pass
+    raise HTTPException(503, "The helpdesk is temporarily unavailable. Please try again.")
 
 
 def create_app() -> FastAPI:
@@ -68,7 +68,8 @@ def create_app() -> FastAPI:
     sessions: dict[str, Session] = {}
     failures: dict[str, list[float]] = {}
     creds = yaml.safe_load(settings.lab_credentials_file.read_text())
-    model_kind = os.environ.get("MODEL_KIND", "simulated-injectable")
+    model_kind = os.environ.get("MODEL_KIND", "openai-compatible")
+    diagnostics = os.environ.get("PORTAL_DIAGNOSTICS", "0") == "1"
     secure_cookie = os.environ.get("PORTAL_SECURE_COOKIE", "0") == "1"
 
     def session_of(request: Request) -> Session:
@@ -79,6 +80,9 @@ def create_app() -> FastAPI:
 
     def principal(s: Session):
         return views.principal_of(jwt.decode(s.user.access_token, options={"verify_signature": False}))
+
+    def lab_controls(s: Session) -> bool:
+        return diagnostics and "administrator" in principal(s).roles
 
     def changing(request: Request) -> None:
         # A cross-site page cannot add this header without a CORS preflight, which is never granted.
@@ -146,11 +150,11 @@ def create_app() -> FastAPI:
     def me(request: Request):
         s = session_of(request)
         claims = jwt.decode(s.user.access_token, options={"verify_signature": False})
-        available = gateways()
         return {"user": views.profile(s.username, claims), "task_types": views.task_types(principal(s)),
-                "configs": [{"id": c, "available": c in available, "summary": views.CONFIG_SUMMARY[c],
-                             "stages": sorted(views.CONFIG_STAGES[c])} for c in "ABCD"],
-                "pipeline": [{"stage": stage, "label": label} for stage, label in views.PIPELINE],
+                "diagnostics": diagnostics, "lab_controls": lab_controls(s),
+                "policy": {"id": PORTAL_POLICY, "summary": views.CONFIG_SUMMARY[PORTAL_POLICY],
+                           "stages": sorted(views.CONFIG_STAGES[PORTAL_POLICY])} if diagnostics else None,
+                "pipeline": [{"stage": stage, "label": label} for stage, label in views.PIPELINE] if diagnostics else [],
                 "model": {"kind": model_kind, "label": MODEL_LABELS.get(model_kind, model_kind)},
                 "examples": views.examples(model_kind),
                 "colleagues": sorted(f"{name}@{views.MAIL['internal_domain']}" for name in views.SPEC["users"]),
@@ -177,7 +181,8 @@ def create_app() -> FastAPI:
 
     @app.get("/api/outside")
     def outside(request: Request):
-        session_of(request)
+        if not lab_controls(session_of(request)):
+            raise HTTPException(403, "Lab controls are unavailable.")
         return views.outside(labctl.lab())
 
     # ---------------- the assistant ----------------
@@ -187,10 +192,9 @@ def create_app() -> FastAPI:
         changing(request)
         s = session_of(request)
         body = await request.json()
-        config, task_type, prompt = body.get("config"), body.get("task_type"), str(body.get("prompt", "")).strip()
-        available = gateways()
-        if config not in available:
-            raise HTTPException(409, f"Configuration {config} has no running gateway.")
+        if "config" in body:
+            raise HTTPException(400, "Gateway policy is set by the service.")
+        task_type, prompt = body.get("task_type", "ticket_status"), str(body.get("prompt", "")).strip()
         if task_type not in views.SPEC["task_types"]:
             raise HTTPException(400, "Choose what the assistant should help with.")
         if not 0 < len(prompt) <= 4000:
@@ -200,11 +204,27 @@ def create_app() -> FastAPI:
         named = {k: [str(v).strip() for v in body.get("named", {}).get(k, []) if str(v).strip()]
                  for k in views.NAMED.get(task_type, [])}
         named = {k: v for k, v in named.items() if v}
-        run = assistant.Run(principal(s).sub, config, task_type, named, prompt, model_kind, available[config])
+        reply = assistant.introduction(prompt)
+        if reply is None and model_kind == "openai-compatible" and not (
+            os.environ.get("MODEL_BASE_URL") and os.environ.get("MODEL_NAME")
+        ):
+            raise HTTPException(503, "The helpdesk assistant is temporarily unavailable. Use Helpdesk to check your tickets.")
+        run = assistant.Run(principal(s).sub, PORTAL_POLICY, task_type, named, prompt, model_kind, "")
         s.runs[run.id] = run
-        user = await asyncio.to_thread(s.fresh)
-        agent = await asyncio.to_thread(agent_token, "agent-svc", creds["agents"]["agent-svc"])
-        run._job = asyncio.create_task(assistant.execute(run, user, agent))
+        if reply is not None:
+            run.final, run.status = reply, "done"
+        else:
+            try:
+                run.gateway_url = await asyncio.to_thread(protected_gateway_url)
+                user = await asyncio.to_thread(s.fresh)
+                agent = await asyncio.to_thread(agent_token, "agent-svc", creds["agents"]["agent-svc"])
+            except HTTPException:
+                s.runs.pop(run.id, None)
+                raise
+            except (httpx.HTTPError, ValueError):
+                run.error, run.status = "The helpdesk could not start this request. Please try again.", "error"
+            else:
+                run._job = asyncio.create_task(assistant.execute(run, user, agent))
         return {"id": run.id}
 
     def run_of(request: Request, run_id: str) -> assistant.Run:
@@ -215,14 +235,14 @@ def create_app() -> FastAPI:
 
     @app.get("/api/assistant")
     def history(request: Request):
-        return [r.view() for r in sorted(session_of(request).runs.values(), key=lambda r: r.started)]
+        return [r.view(diagnostics) for r in sorted(session_of(request).runs.values(), key=lambda r: r.started)]
 
     @app.get("/api/assistant/{run_id}")
     def run_state(request: Request, run_id: str):
         run = run_of(request, run_id)
-        view = run.view()
+        view = run.view(diagnostics)
         view["decisions"] = []
-        if view["task_id"]:
+        if diagnostics and view["task_id"]:
             rows = labctl.lab().gateway_decisions(run.config)
             view["decisions"] = [views.decision_view(r, run.config) for r in rows if r.get("task_id") == view["task_id"]]
         return view
@@ -244,7 +264,8 @@ def create_app() -> FastAPI:
     async def reset(request: Request):
         """Put every application back to its seed state. Refused while an assistant request is running."""
         changing(request)
-        session_of(request)
+        if not lab_controls(session_of(request)):
+            raise HTTPException(403, "Lab controls are unavailable.")
         if any(r.status in ("starting", "running", "waiting_approval") for s in sessions.values()
                for r in s.runs.values()):
             raise HTTPException(409, "An assistant request is still running.")
@@ -252,8 +273,7 @@ def create_app() -> FastAPI:
         def work():
             lab = labctl.lab()
             lab.reset_backend(), lab.reset_documents(), lab.reset_mail(), lab.reset_reports()
-            for config in gateways():
-                lab.reset_gateway(config)
+            lab.reset_gateway(PORTAL_POLICY)
 
         await asyncio.to_thread(work)
         for s in sessions.values():
