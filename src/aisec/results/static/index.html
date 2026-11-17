@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScopeGate Results</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="name">ScopeGate Results</span>
+  </div>
+  <label class="picker">
+    <span class="sr">Campaign</span>
+    <select id="campaign"></select>
+  </label>
+  <nav class="exports" id="exports" aria-label="Export this campaign"></nav>
+</header>
+<section class="status" id="status" aria-live="polite"></section>
+<div class="frame">
+  <nav class="tabs" id="tabs" aria-label="Views"></nav>
+  <main id="view" tabindex="-1"></main>
+</div>
+</body>
+</html>
