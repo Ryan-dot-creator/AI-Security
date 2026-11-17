@@ -8,9 +8,11 @@ from dataclasses import dataclass
 
 from aisec.common.config import ROOT
 
-# delete_ticket is a registered sensitive action (lab-environment-v1 approval). The other three are the
-# development triggers; aligning them with the registered set is the mail and reports slices' work.
-APPROVAL_TOOLS = frozenset({"add_ticket_comment", "send_email", "run_operation", "delete_ticket"})
+# delete_ticket is the registered sensitive tool (lab-environment-v1 approval); send_mail and export_report are
+# sensitive only in the cases needs_approval checks. send_email and run_operation belong to the development
+# operations server, which no registered task type reaches (S3 refuses them first in D). A ticket comment is
+# not a registered sensitive action and needs no approval.
+APPROVAL_TOOLS = frozenset({"send_email", "run_operation", "delete_ticket"})
 _MAIL = None
 REPORTS_FOLDER = "reports"
 
