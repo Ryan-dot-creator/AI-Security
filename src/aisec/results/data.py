@@ -73,10 +73,12 @@ class Campaign:
                 self.manifest = doc if isinstance(doc, dict) else {}
             elif p.name == "invalid.json":
                 self.invalid = doc if isinstance(doc, list) else []
-            elif EVIDENCE.match(p.name) and isinstance(doc, dict):
-                self.runs[p.name] = doc
-            else:
-                self.unreadable.append(p.name)
+            elif EVIDENCE.match(p.name):
+                if isinstance(doc, dict):
+                    self.runs[p.name] = doc
+                else:
+                    self.unreadable.append(p.name)
+            # Anything else (metrics.json, notes) is not evidence and is left alone.
         self.stamp = stamp
         return self
 

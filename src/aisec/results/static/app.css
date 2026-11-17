@@ -87,7 +87,8 @@ a { color: var(--focus); }
 .tabs a:hover { background: var(--sunk); }
 .tabs a[aria-current="page"] { background: var(--surface); box-shadow: inset 3px 0 0 var(--cfg-d); font-weight: 600; }
 main { padding-block: 22px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px)); min-width: 0; display: grid; gap: 26px; align-content: start; }
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); min-width: 0; }
+.viewhost { display: grid; gap: 26px; align-content: start; min-width: 0; }
 main:focus { outline: none; }
 @media (max-width: 760px) {
   .frame { grid-template-columns: minmax(0, 1fr); }
@@ -194,3 +195,12 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
   .top .exports, .tabs, .picker { display: none; }
   .frame { grid-template-columns: 1fr; }
 }
+
+/* launch */
+.check { display: inline-flex; align-items: center; gap: 4px; font-size: 0.875rem; margin-right: 14px; }
+.caselist { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.caselist fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: grid; gap: 4px; min-width: 0; }
+.caselist legend { font-size: 0.85rem; font-weight: 600; padding: 0 4px; }
+.button.primary { background: var(--cfg-d); color: var(--surface); border-color: var(--cfg-d); }
+.button:disabled { opacity: 0.6; cursor: progress; }
+.button.start { justify-self: start; }
