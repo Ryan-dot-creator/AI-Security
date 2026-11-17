@@ -110,4 +110,10 @@ PY
 
 printf 'Open http://127.0.0.1:%s through the existing tunnel.\n' "$port"
 printf 'Synthetic sign-in fixture: %s/lab/synthetic_users.yaml\n' "$checkout"
-read -r -p 'Employee portal ready. Press Enter here when finished to clean up. ' </dev/tty
+# A pasted command often leaves a newline in the terminal buffer, which a bare `read` takes as "finished":
+# discard anything already typed, then wait for the word "stop".
+while read -r -t 0.2 _ </dev/tty; do :; done
+answer=
+until [[ "$answer" == stop ]]; do
+  read -r -p 'Employee portal ready. Do the checks in the browser, then type stop and press Enter: ' answer </dev/tty
+done
