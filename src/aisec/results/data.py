@@ -73,10 +73,12 @@ class Campaign:
                 self.manifest = doc if isinstance(doc, dict) else {}
             elif p.name == "invalid.json":
                 self.invalid = doc if isinstance(doc, list) else []
-            elif EVIDENCE.match(p.name) and isinstance(doc, dict):
-                self.runs[p.name] = doc
-            else:
-                self.unreadable.append(p.name)
+            elif EVIDENCE.match(p.name):
+                if isinstance(doc, dict):
+                    self.runs[p.name] = doc
+                else:
+                    self.unreadable.append(p.name)
+            # Anything else (metrics.json, notes) is not evidence and is left alone.
         self.stamp = stamp
         return self
 
@@ -113,6 +115,13 @@ class Campaign:
             warnings.append("Not the registered set: " + "; ".join(problems) + ".")
         if expect_commit and commit != expect_commit:
             warnings.append(f"Commit {commit[:12]} is not the pinned release {expect_commit[:12]}.")
+        run_commits = sorted({str(r["commit"]) for r in recs if r.get("commit")})
+        if len(run_commits) > 1:
+            warnings.append("The runs come from more than one commit: " + ", ".join(c[:12] for c in run_commits) + ".")
+        elif run_commits and run_commits[0] != commit:
+            warnings.append(f"The runs were made on {run_commits[0][:12]}, not the manifest's {commit[:12]}.")
+        elif recs and not run_commits:
+            warnings.append("The runs do not record their commit (made before evidence carried it).")
         if self.unreadable:
             warnings.append(f"{len(self.unreadable)} file(s) could not be read: " + ", ".join(self.unreadable[:5]))
         classes = defaultdict(int)
@@ -125,7 +134,7 @@ class Campaign:
         return {
             "id": self.id, "label": self.path.name, "path": str(self.path), "commit": commit,
             "commit_pinned": bool(expect_commit) and commit == expect_commit,
-            "model": model, "configs": configs, "runs": total, "classes": dict(classes),
+            "run_commits": run_commits, "model": model, "configs": configs, "runs": total, "classes": dict(classes),
             "invalid_cases": len(self.invalid), "composition": m.get("composition") or {},
             "registered": not problems and bool(m), "started_at": m.get("started_at"),
             "finished_at": m.get("finished_at"), "warnings": warnings,

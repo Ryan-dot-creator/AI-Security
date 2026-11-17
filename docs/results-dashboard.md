@@ -29,6 +29,7 @@ dashboard's figures equal `metrics.report` exactly.
 | Not the pinned release | `--expect-commit` is given and the campaign's commit differs |
 | Rerun required | Errors exceed 5% of runs (protocol §6) |
 | Mixed models | Runs from more than one model or model setting in one folder |
+| Mixed commits | Runs from more than one commit, or runs that do not record one |
 
 ## Run it
 
@@ -45,6 +46,41 @@ docker run --rm --network host --read-only \
 
 `--runs` takes a campaign folder (the `--out` of `aisec.evaluation.campaign` or `dev_campaign`) or a folder of
 them, and can be repeated. The dashboard has no sign-in, so it refuses to listen on anything but loopback.
+
+## Launch a campaign live (AC-17)
+
+The **Launch a campaign** view runs DEV1 cases now, in the configurations chosen, and shows progress until the
+results open. The dashboard itself never gets lab access: it only writes a request into a queue folder. The **lab
+agent** runs where the lab is, publishes what may be launched, checks each request again, runs one campaign at a
+time without a shell, and writes its status. Launching needs the passphrase set for the dashboard
+(`RESULTS_LAUNCH_PASSPHRASE`). The registered sealed set is never launchable from here.
+
+```bash
+# one machine (Keycloak, OPA and Qdrant running)
+python -m aisec.results.agent --queue ~/scopegate-queue --runs ~/campaigns &
+RESULTS_LAUNCH_PASSPHRASE='<choose one>' python -m aisec.results \
+    --runs ~/campaigns --launch-queue ~/scopegate-queue
+```
+
+On AWS (`aisec-lab`), with the lab already up under Compose project `<project>`:
+
+```bash
+# the queue is shared by the agent (you) and the dashboard container (uid 10003, which owns the evidence volume)
+sudo install -d -o 10003 -g "$(id -g)" -m 2770 ~/scopegate-queue
+
+# the agent, on the host: plain python3 with PyYAML, from the checkout of the pinned commit
+cd ~/AI-Security && PYTHONPATH=src MODEL_KIND=openai-compatible python3 -m aisec.results.agent \
+  --queue ~/scopegate-queue --runs /var/lib/aisec/runner/campaigns --model-kind openai-compatible \
+  --wrap "docker compose -p <project> --env-file <lab env file> -f infra/compose/docker-compose.yml --profile runner run --rm -T runner"
+
+# the dashboard, from the lab image, reading the runner's evidence volume read-only
+docker run --rm --network host --read-only --user 10003:10003 --group-add "$(id -g)" \
+  -e RESULTS_LAUNCH_PASSPHRASE='<choose one>' \
+  -v <project>_runner-data:/runs:ro -v ~/scopegate-queue:/queue -v ~/scopegate-evidence:/proofs:ro \
+  "$LAB_IMAGE" python -m aisec.results --runs /runs/campaigns --proofs /proofs --launch-queue /queue
+```
+
+The AWS form is not yet checked on the instance: it is part of the RC1 validation (step 2 of the plan).
 
 ## Export
 
@@ -66,8 +102,8 @@ Without a server: `python -m aisec.results.export <campaign-folder> --out report
 | Files served | Only evidence files and proof files the listing names; requests never carry a path. `lab.env` is never listed |
 | Changes | Every method but GET/HEAD is refused |
 
-## For the freeze
+## Commits
 
-The campaign manifest records the commit, but it is rewritten each time a campaign resumes, so a campaign
-resumed on another commit would show only the last one. Before the freeze, the runner should record the commit in
-every evidence file; the dashboard will then flag a mixed campaign.
+Each evidence file records the commit that produced it (the campaign driver stamps it after every run), and the
+manifest records the commit of the last invocation. The page warns when a campaign's runs come from more than one
+commit, when they differ from the manifest, or when they predate this record.

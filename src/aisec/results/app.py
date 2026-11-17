@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 
 from aisec.results import data
 from aisec.results.export import render
+from aisec.results.launch import LaunchError, Queue
 from aisec.results.proofs import Proofs
 
 STATIC = Path(__file__).parent / "static"
@@ -23,15 +24,21 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' 
        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
 
-def create_app(runs: list[Path], proofs: list[Path] | None = None, expect_commit: str | None = None) -> FastAPI:
+def create_app(runs: list[Path], proofs: list[Path] | None = None, expect_commit: str | None = None,
+               launch_queue: Path | None = None) -> FastAPI:
     library = data.Library(runs, expect_commit)
+    queue = Queue(launch_queue) if launch_queue else None
     proof = Proofs(proofs or [], expect_commit)
     app = FastAPI(title="ScopeGate Results", docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
-        if request.method not in ("GET", "HEAD"):
+        launching = queue is not None and request.method == "POST" and request.url.path == "/api/launch"
+        if request.method not in ("GET", "HEAD") and not launching:
             return Response("read-only", status_code=405)
+        # A cross-site page cannot add this header without a CORS preflight, which is never granted.
+        if launching and request.headers.get("x-scopegate-launch") != "1":
+            return Response("missing header", status_code=403)
         response = await call_next(request)
         response.headers.setdefault("content-security-policy", CSP)
         response.headers["x-content-type-options"] = "nosniff"
@@ -61,7 +68,8 @@ def create_app(runs: list[Path], proofs: list[Path] | None = None, expect_commit
 
     @app.get("/api/campaigns")
     def campaigns():
-        return {"expect_commit": expect_commit, "campaigns": library.campaigns(), "proofs": bool(proof.roots)}
+        return {"expect_commit": expect_commit, "campaigns": library.campaigns(), "proofs": bool(proof.roots),
+                "launch": queue is not None}
 
     @app.get("/api/campaigns/{cid}")
     def summary(cid: str):
@@ -92,6 +100,41 @@ def create_app(runs: list[Path], proofs: list[Path] | None = None, expect_commit
         if text is None:
             raise HTTPException(404, "No such file.")
         return PlainTextResponse(text)
+
+    # ---------------- launching (only with --launch-queue) ----------------
+
+    def launch_queue() -> Queue:
+        if queue is None:
+            raise HTTPException(404, "Launching is not enabled on this dashboard.")
+        return queue
+
+    @app.get("/api/launch")
+    def launch_state():
+        q = launch_queue()
+        by_label = {c.path.name: c for c in library.scan().values()}
+        jobs = []
+        for job in q.jobs():
+            campaign_ = by_label.get(job.get("campaign") or "")
+            if campaign_ is not None:
+                job["campaign_id"], job["done"] = campaign_.id, len(campaign_.load().runs)
+            jobs.append(job)
+        return {"suites": q.suites(), "agent": q.agent_alive(), "jobs": jobs}
+
+    @app.post("/api/launch")
+    async def launch(request: Request):
+        q = launch_queue()
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(400, "Send JSON.") from None
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Send JSON.")
+        try:
+            return q.submit(body, str(body.get("passphrase", "")))
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from None
+        except LaunchError as exc:
+            raise HTTPException(409 if "already" in str(exc) else 400, str(exc)) from None
 
     # ---------------- exports ----------------
 

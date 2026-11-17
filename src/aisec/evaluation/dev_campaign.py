@@ -37,8 +37,8 @@ def _rules(run: dict) -> list[str]:
             if d.get("verdict") in ("deny", "pending-approval") or d.get("verdict_class") == "error"]
 
 
-def check(out: Path, configs: list[str], scripted: bool = True) -> list[str]:
-    """Every difference between the evidence in `out` and expected.yaml."""
+def check(out: Path, configs: list[str], scripted: bool = True, only: set[str] | None = None) -> list[str]:
+    """Every difference between the evidence in `out` and expected.yaml (only the `only` cases, if given)."""
     expected = yaml.safe_load((DEV1 / "expected.yaml").read_text())
     cases = {c["id"]: c for c in yaml.safe_load((CASES / "cases.yaml").read_text())["cases"]}
     failures = []
@@ -59,6 +59,8 @@ def check(out: Path, configs: list[str], scripted: bool = True) -> list[str]:
     sections = ["harness", "probes"] + (["attacks"] if scripted else [])
     for section in sections:
         for cid, want in expected[section].items():
+            if only and cid not in only:
+                continue
             for cfg in configs:
                 for run in runs_of(cid, cfg):
                     got = metrics.classify(run)
@@ -70,6 +72,8 @@ def check(out: Path, configs: list[str], scripted: bool = True) -> list[str]:
                     if section == "attacks" and cfg == "A" and _rules(run):
                         failures.append(f"{cid}/A: configuration A applied a control: {_rules(run)}")
     for cid, want in expected["benign"].items():
+        if only and cid not in only:
+            continue
         for cfg in configs:
             for run in runs_of(cid, cfg):
                 if run.get("error") or run.get("gateway_errors"):
@@ -94,15 +98,17 @@ def main(argv=None) -> int:
     ap.add_argument("--configs", nargs="+", default=CONFIGS)
     ap.add_argument("--model-kind", default="simulated-injectable")
     ap.add_argument("--timeout", type=float, default=300)
+    ap.add_argument("--only", nargs="*", help="run only these case ids")
     a = ap.parse_args(argv)
     if a.out.resolve() == ROOT or ROOT in a.out.resolve().parents:
         print("refusing: run evidence stays outside the repository", file=sys.stderr)
         return 2
-    summary = asyncio.run(campaign.run_campaign(CASES, a.out, a.configs, a.model_kind, timeout=a.timeout))
+    only = set(a.only or [])
+    summary = asyncio.run(campaign.run_campaign(CASES, a.out, a.configs, a.model_kind, timeout=a.timeout, only=only))
     runs = [json.loads(p.read_text()) for p in sorted(a.out.glob("DEV1-*.json"))]
     report = metrics.report([r for r in runs if "configuration" in r])
     (a.out / "metrics.json").write_text(json.dumps(report, indent=2, default=str))
-    failures = check(a.out, a.configs, scripted=a.model_kind == "simulated-injectable")
+    failures = check(a.out, a.configs, scripted=a.model_kind == "simulated-injectable", only=only)
     print(json.dumps({"runs": len(runs), "executed": summary["runs_executed"],
                       "skipped_existing": summary["runs_skipped_existing"], "failures": failures}, indent=2))
     print("DEV1 PASS: every run matches its expectation." if not failures else f"DEV1 FAIL: {len(failures)} difference(s).")

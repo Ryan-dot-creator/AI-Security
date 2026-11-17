@@ -20,11 +20,12 @@
     other: "Runs through carriers outside the headline set.",
   };
   const VIEWS = [["overview", "Overview"], ["families", "Attack families"], ["owasp", "OWASP LLM Top 10"],
-    ["runs", "Runs"], ["compare", "Compare campaigns"], ["proofs", "Proofs"]];
+    ["runs", "Runs"], ["compare", "Compare campaigns"], ["proofs", "Proofs"], ["launch", "Launch a campaign"]];
 
   const snapshotNode = document.getElementById("snapshot");
   const SNAP = snapshotNode ? JSON.parse(snapshotNode.textContent) : null;
-  const state = { campaigns: [], current: null, summary: null, rows: null, filters: {}, proofsEnabled: false };
+  const state = { campaigns: [], current: null, summary: null, rows: null, filters: {}, proofsEnabled: false,
+    launchEnabled: false, poll: null };
 
   // ---------------- DOM helpers (text only) ----------------
   function el(tag, attrs, ...kids) {
@@ -67,6 +68,14 @@
       : get(`/api/campaigns/${id}/runs/${encodeURIComponent(name)}`)),
     compare: (a, b) => get(`/api/compare?a=${a}&b=${b}`),
     proofs: () => get("/api/proofs"),
+    launchState: () => get("/api/launch"),
+    launch: async (body) => {
+      const r = await fetch("/api/launch", { method: "POST", body: JSON.stringify(body),
+        headers: { "content-type": "application/json", "x-scopegate-launch": "1" } });
+      const doc = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(doc.detail || `${r.status}`);
+      return doc;
+    },
     proofFile: async (id, name) => {
       const r = await fetch(`/api/proofs/${id}/file?name=${encodeURIComponent(name)}`);
       if (!r.ok) throw new Error(`${r.status}`);
@@ -121,6 +130,7 @@
     for (const [v, label] of VIEWS) {
       if (SNAP && (v === "compare" || v === "proofs")) continue;
       if (v === "proofs" && !state.proofsEnabled) continue;
+      if (v === "launch" && (SNAP || !state.launchEnabled)) continue;
       tabs.append(el("a", { href: `#${v}`, "aria-current": r.view === v ? "page" : null, text: label }));
     }
   }
@@ -139,7 +149,14 @@
   // ---------------- views ----------------
   function render() {
     renderChrome();
-    const main = clear(document.getElementById("view"));
+    // A fresh container per render: a slow view from an earlier render writes into a detached node, never here.
+    const main = el("div", { class: "viewhost" });
+    clear(document.getElementById("view")).append(main);
+    if (state.poll) { clearInterval(state.poll); state.poll = null; }
+    if (route().view === "launch" && state.launchEnabled) {
+      launchView(main).catch((e) => main.append(el("p", { class: "warning", text: `Could not load: ${e.message}` })));
+      return;
+    }
     if (!state.current) {
       main.append(el("div", { class: "empty" },
         el("p", { text: "No campaign folders found. Start the dashboard with --runs pointing at a campaign output " +
@@ -517,11 +534,91 @@
     main.append(viewer);
   }
 
+  // ---------------- launch a campaign (AC-17) ----------------
+  const JOB_STATES = { queued: "Queued", running: "Running", done: "Finished: matches expectations",
+    finished_with_differences: "Finished: differences from expectations", failed: "Failed", rejected: "Rejected" };
+
+  async function launchView(main) {
+    const st = await api.launchState();
+    const suite = st.suites.DEV1;
+    main.append(el("section", { class: "section" }, el("h1", { text: "Launch a campaign" }),
+      el("p", { class: "lede", text: "Runs DEV1 development cases now, through the configurations you choose. The lab agent runs " +
+        "them where the lab is; results appear here as they are written. The sealed registered set is never launched from here." }),
+      st.agent ? null : el("p", { class: "warning", text: "The lab agent is not running, so nothing will start. " +
+        "Start it with python -m aisec.results.agent (see docs/results-dashboard.md)." })));
+    if (!suite) { main.append(el("div", { class: "empty", text: "The lab agent has not published any suite yet." })); return; }
+
+    const chosenCfg = new Set(["A", "D"]);
+    const chosenCases = new Set();
+    const cfgBox = el("div", { class: "stages" }, CONFIGS.map((c) => el("label", { class: "check" },
+      el("input", { type: "checkbox", checked: chosenCfg.has(c), onchange: (e) => { e.target.checked ? chosenCfg.add(c) : chosenCfg.delete(c); planned(); } }),
+      ` ${c} · ${CONFIG_NAMES[c]}`)));
+    const byFamily = {};
+    for (const c of suite.cases) (byFamily[c.name] = byFamily[c.name] || []).push(c);
+    const caseList = el("div", { class: "caselist" }, Object.entries(byFamily).map(([name, cases]) =>
+      el("fieldset", {}, el("legend", { text: name }), cases.map((c) => el("label", { class: "check" },
+        el("input", { type: "checkbox", onchange: (e) => { e.target.checked ? chosenCases.add(c.id) : chosenCases.delete(c.id); planned(); } }),
+        el("span", { class: "mono", text: ` ${c.id}` }),
+        el("span", { class: "muted small", text: ` ${c.carrier || ""} · ${c.runs_per_configuration} run${c.runs_per_configuration > 1 ? "s" : ""}` }))))));
+    const count = el("p", { class: "small muted num" });
+    function planned() {
+      const cases = suite.cases.filter((c) => !chosenCases.size || chosenCases.has(c.id));
+      const n = cases.reduce((t, c) => t + c.runs_per_configuration, 0) * chosenCfg.size;
+      count.textContent = `${chosenCases.size ? `${chosenCases.size} case(s)` : "All cases"} × ${chosenCfg.size} configuration(s) = ${n} runs, ` +
+        `model: ${suite.model_kind === "simulated-injectable" ? "scripted stand-in" : suite.model_kind}`;
+    }
+    planned();
+    const pass = el("input", { type: "password", autocomplete: "off", placeholder: "Launch passphrase" });
+    const msg = el("p", { class: "small", role: "status" });
+    const go = el("button", { class: "button primary", type: "button", text: "Launch",
+      onclick: async () => {
+        go.disabled = true; msg.textContent = "";
+        try {
+          await api.launch({ suite: "DEV1", configs: [...chosenCfg], only: [...chosenCases], passphrase: pass.value });
+          pass.value = ""; msg.textContent = "Queued. The lab agent starts it within a few seconds.";
+          await drawJobs();
+        } catch (e) { msg.textContent = e.message; msg.className = "small warning"; }
+        go.disabled = false;
+      } });
+    main.append(el("section", { class: "panel section" }, el("h2", { text: "Configurations" }), cfgBox,
+      el("h2", { text: "Cases" }), el("p", { class: "lede small", text: "None selected means all 29 DEV1 cases." }), caseList,
+      count, el("div", { class: "filters" }, el("label", {}, "Passphrase", pass), go), msg));
+
+    const jobsBox = el("section", { class: "section" });
+    main.append(jobsBox);
+    async function drawJobs() {
+      const s2 = await api.launchState();
+      clear(jobsBox).append(el("h2", { text: "Campaigns launched here" }));
+      if (!s2.jobs.length) { jobsBox.append(el("p", { class: "muted", text: "None yet." })); return; }
+      for (const j of s2.jobs) {
+        const prog = el("div", { class: "track cfg-D" });
+        const bar = el("div", { class: "bar" });
+        bar.style.width = `${j.planned ? Math.min(1, (j.done || 0) / j.planned) * 100 : 0}%`;
+        prog.append(bar);
+        jobsBox.append(el("div", { class: "panel section" },
+          el("div", { class: "runhead" }, el("strong", { text: JOB_STATES[j.state] || j.state }),
+            el("span", { class: "muted small", text: `${j.configs.join(" ")} · ${j.only.length ? j.only.join(", ") : "all cases"}` }),
+            el("span", { class: "muted small", text: when(j.requested_at) })),
+          j.planned ? [prog, el("p", { class: "small muted num", text: `${j.done || 0} of ${j.planned} runs written` })] : null,
+          j.error ? el("p", { class: "warning", text: j.error }) : null,
+          j.campaign_id ? el("button", { class: "button start", type: "button", text: "Open results",
+            onclick: async () => {
+              const list = await api.campaigns(); state.campaigns = list.campaigns;
+              await selectCampaign(j.campaign_id); location.hash = "overview";
+            } }) : null,
+          j.log_tail && j.log_tail.length ? el("details", {}, el("summary", { text: "Runner output" }), el("pre", { text: j.log_tail.join("\n") })) : null));
+      }
+    }
+    await drawJobs();
+    if (main.isConnected && !state.poll) state.poll = setInterval(() => { drawJobs().catch(() => {}); }, 2500);
+  }
+
   // ---------------- start ----------------
   async function start() {
     const list = await api.campaigns();
     state.campaigns = list.campaigns;
     state.proofsEnabled = !!list.proofs;
+    state.launchEnabled = !!list.launch;
     let remembered = null;
     try { remembered = localStorage.getItem("scopegate-results-campaign"); } catch (_) { /* optional */ }
     const first = state.campaigns.find((c) => c.id === remembered) || state.campaigns[0];

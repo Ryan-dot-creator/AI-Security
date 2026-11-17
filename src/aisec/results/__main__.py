@@ -15,6 +15,9 @@ def main(argv=None) -> int:
                     help="a campaign folder, or a folder holding campaign folders (repeatable)")
     ap.add_argument("--proofs", type=Path, action="append", default=[],
                     help="a folder of proof folders, such as ~/scopegate-evidence (repeatable)")
+    ap.add_argument("--launch-queue", type=Path,
+                    help="enable launching DEV1 campaigns through this queue folder (needs the lab agent and "
+                         "RESULTS_LAUNCH_PASSPHRASE)")
     ap.add_argument("--expect-commit", help="the pinned release: results from any other commit are marked")
     ap.add_argument("--bind", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8091)
@@ -22,7 +25,7 @@ def main(argv=None) -> int:
     if a.bind not in ("127.0.0.1", "::1", "localhost"):
         print("refusing: the dashboard has no sign-in, so it binds to loopback only; use a tunnel", file=sys.stderr)
         return 2
-    uvicorn.run(create_app(a.runs, a.proofs, a.expect_commit), host=a.bind, port=a.port, log_level="warning")
+    uvicorn.run(create_app(a.runs, a.proofs, a.expect_commit, a.launch_queue), host=a.bind, port=a.port, log_level="warning")
     return 0
 
 

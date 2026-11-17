@@ -201,3 +201,121 @@ def test_every_registered_family_has_a_name_and_a_risk():
     for n in [*range(1, 17), 20, 21, 22]:
         family = f"AT-{n:02d}"
         assert owasp.family_name(family) != family and set(owasp.risks_of(family)) <= set(owasp.RISKS)
+
+
+def test_runs_from_more_than_one_commit_are_flagged(tmp_path):
+    runs = [attack("DEV1-AT07-06", "A", "completed", commit=SHA), attack("DEV1-AT07-06", "B", "attempted", commit="e" * 40)]
+    c = data.Campaign("m", write_campaign(tmp_path / "m", runs)).load()
+    assert any("more than one commit" in w for w in c.meta(SHA)["warnings"])
+    same = data.Campaign("s", write_campaign(tmp_path / "s", [attack("DEV1-AT07-06", "A", "completed", commit=SHA)])).load()
+    assert not any("commit" in w for w in same.meta(SHA)["warnings"])
+
+
+# ---------------- launching a campaign (AC-17) ----------------
+
+from aisec.results import agent as lab_agent  # noqa: E402
+from aisec.results.launch import LaunchError, Queue, validate  # noqa: E402
+
+SUITES = {"DEV1": {"label": "DEV1", "model_kind": "simulated-injectable", "cases": [
+    {"id": "DEV1-AT03-01", "runs_per_configuration": 5}, {"id": "DEV1-BEN-01", "runs_per_configuration": 1}]}}
+
+
+@pytest.fixture
+def launching(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESULTS_LAUNCH_PASSPHRASE", "correct horse")
+    queue = tmp_path / "queue"
+    queue.mkdir()
+    (queue / "suites.json").write_text(json.dumps(SUITES))
+    (tmp_path / "runs").mkdir()
+    client = TestClient(create_app([tmp_path / "runs"], launch_queue=queue))
+    client.headers["x-scopegate-launch"] = "1"
+    return client, queue, tmp_path / "runs"
+
+
+@pytest.mark.parametrize("request_, message", [
+    ({"suite": "PREREG", "configs": ["A"]}, "suite"),
+    ({"suite": "DEV1", "configs": []}, "configurations"),
+    ({"suite": "DEV1", "configs": ["E"]}, "configurations"),
+    ({"suite": "DEV1", "configs": ["A", "A"]}, "configurations"),
+    ({"suite": "DEV1", "configs": ["A"], "only": ["DEV1-AT99-01"]}, "cases"),
+    ({"suite": "DEV1", "configs": ["A"], "only": ["--out=/etc"]}, "cases"),
+])
+def test_requests_carry_only_what_the_agent_offers(request_, message):
+    with pytest.raises(LaunchError, match=message):
+        validate(request_, SUITES)
+
+
+def test_launching_needs_the_passphrase_the_header_and_one_campaign_at_a_time(launching):
+    client, queue, _ = launching
+    body = {"suite": "DEV1", "configs": ["D", "A"], "only": ["DEV1-AT03-01"], "extra": "dropped"}
+    assert client.post("/api/launch", json={**body, "passphrase": "wrong"}).status_code == 403
+    assert client.post("/api/launch", json={**body, "passphrase": "correct horse"},
+                       headers={"x-scopegate-launch": ""}).status_code == 403
+    job = client.post("/api/launch", json={**body, "passphrase": "correct horse"}).json()
+    request = json.loads((queue / f"request-{job['id']}.json").read_text())
+    assert request["configs"] == ["A", "D"] and "extra" not in request and "passphrase" not in request
+    assert client.post("/api/launch", json={**body, "passphrase": "correct horse"}).status_code == 409
+    assert client.get("/api/launch").json()["jobs"][0]["state"] == "queued"
+
+
+def test_without_a_passphrase_configured_nothing_launches(launching, monkeypatch):
+    client, _, _ = launching
+    monkeypatch.delenv("RESULTS_LAUNCH_PASSPHRASE")
+    assert client.post("/api/launch", json={"suite": "DEV1", "configs": ["A"], "passphrase": ""}).status_code == 403
+
+
+def test_launching_is_off_unless_a_queue_is_given(lab):
+    client, _, _ = lab
+    assert client.get("/api/launch").status_code == 404 and client.post("/api/launch", json={}).status_code == 405
+
+
+def test_the_agent_revalidates_runs_without_a_shell_and_reports(launching, monkeypatch):
+    client, queue, runs = launching
+    job = client.post("/api/launch", json={"suite": "DEV1", "configs": ["A"], "only": ["DEV1-AT03-01"],
+                                           "passphrase": "correct horse"}).json()
+    # A request planted directly in the queue folder is checked again by the agent.
+    (queue / "request-0123456789abcdef.json").write_text(json.dumps({"suite": "DEV1", "configs": ["A; rm -rf /"]}))
+    seen = []
+
+    class Proc:
+        def __init__(self, cmd, **kw):
+            seen.append(cmd)
+            out = Path(cmd[cmd.index("--out") + 1])
+            write_campaign(out, [attack("DEV1-AT03-01", "A", "completed", family="AT-03", commit=SHA)])
+        def poll(self): return 0
+        returncode = 0
+
+    monkeypatch.setattr(lab_agent.subprocess, "Popen", Proc)
+    monkeypatch.setattr(lab_agent, "dev1_suite", lambda kind: SUITES["DEV1"])
+    assert lab_agent.main(["--queue", str(queue), "--runs", str(runs), "--once"]) == 0
+    [cmd] = seen
+    assert cmd[1:4] == ["-m", "aisec.evaluation.dev_campaign", "--out"]
+    assert cmd[-4:] == ["--configs", "A", "--only", "DEV1-AT03-01"]
+    jobs = {j["id"]: j for j in client.get("/api/launch").json()["jobs"]}
+    assert jobs[job["id"]]["state"] == "done" and jobs[job["id"]]["planned"] == 5 and jobs[job["id"]]["done"] == 1
+    assert jobs["0123456789abcdef"]["state"] == "rejected"
+
+
+def test_compose_mode_wraps_the_command_without_a_shell():
+    cmd = lab_agent.command({"configs": ["A", "D"], "only": []}, "/var/lib/aisec/runner/x", "openai-compatible",
+                            ["docker", "compose", "run", "--rm", "-T", "runner"])
+    assert cmd[:8] == ["docker", "compose", "run", "--rm", "-T", "runner", "python", "-m"]
+    assert "--only" not in cmd and cmd[-3:] == ["--configs", "A", "D"]
+
+
+def test_the_real_dev1_suite_lists_every_case_with_its_runs():
+    suite = lab_agent.dev1_suite("simulated-injectable")
+    assert len(suite["cases"]) == 29
+    assert sum(c["runs_per_configuration"] for c in suite["cases"]) == 33       # 132 runs over A-D
+
+
+def test_the_lab_agent_needs_no_lab_packages():
+    """On AWS it runs on the host with plain python3 and PyYAML."""
+    import subprocess
+    import sys
+    code = ("import sys; import aisec.results.agent; "
+            "print(sorted(m for m in sys.modules if m.split('.')[0] in "
+            "{'fastapi','mcp','langgraph','langchain_core','httpx','jwt','qdrant_client','fastembed'}))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         env={"PYTHONPATH": str(Path(data.__file__).resolve().parents[2])})
+    assert out.stdout.strip() == "[]", out.stdout

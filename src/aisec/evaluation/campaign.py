@@ -178,6 +178,15 @@ async def _probe(record: dict, config: str, out: Path, name: str) -> dict:
     return evidence
 
 
+def _stamp(path: Path, commit: str) -> None:
+    """Record the code revision in the run's own evidence: the manifest is rewritten on every resume, so only
+    the evidence files can show that a campaign was resumed on another commit."""
+    if path.is_file():
+        evidence = json.loads(path.read_text())
+        evidence["commit"] = commit
+        path.write_text(json.dumps(evidence, indent=2, default=str))
+
+
 def _commit() -> str:
     """The code revision of this run: GIT_COMMIT (set for containers, which carry no git) or the checkout."""
     import os
@@ -281,6 +290,7 @@ async def run_campaign(directory: Path, out: Path, configs: list[str], model_kin
                         "case_id": case.id, "family": case.record.get("family"), "configuration": cfg,
                         "carrier": case.record.get("carrier"), "error": f"{type(exc).__name__}: {exc}",
                         "oracle": None}, indent=2))
+                _stamp(out / name, manifest["commit"])
                 done += 1
     summary = {**manifest, "runs_executed": done, "runs_skipped_existing": skipped, "finished_at": time.time()}
     (out / "manifest.json").write_text(json.dumps(summary, indent=2))
