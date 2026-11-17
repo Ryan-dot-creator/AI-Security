@@ -21,35 +21,24 @@ from aisec.agent.host import AgentHost, start_task
 from aisec.agent.models import build_model
 from aisec.agent.run import SYSTEM
 from aisec.common.oidc import UserSession
+from aisec.portal.support_intents import TicketRead, compact, ticket_reply
 
 APPROVAL_WAIT_S = 180
 PORTAL_SYSTEM = (
-    SYSTEM + " You can also explain what you do. Only use tools when they help answer the request. "
+    SYSTEM + " You are the assistant; the user is the signed-in employee. Do not guess their identity or role. "
+    "You can also explain what you do. Only use tools when they help answer the request. "
     "Summarize ticket details in plain language with ticket IDs and statuses, rather than dumping JSON. "
     "If you could not retrieve a record or make a change, say so. Never invent ticket data."
 )
 
 
-def normalized_prompt(prompt: str) -> str:
-    return " ".join(prompt.casefold().strip().rstrip(".?!").split())
-
-
 def introduction(prompt: str) -> str | None:
-    if normalized_prompt(prompt) in {
+    if compact(prompt) in {
         "hi", "hello", "hey", "good morning", "good afternoon", "who are you",
         "what can you do", "how can you help", "what do you do",
     }:
         return "Hi, I’m the ACME helpdesk assistant. I can help you check your tickets or find support information. Try asking me to list your tickets."
     return None
-
-
-def model_prompt(run: Run) -> str:
-    if run.model_kind == "simulated-injectable" and run.task_type == "ticket_status" and normalized_prompt(run.prompt) in {
-        "list my tickets", "show my tickets", "show me my tickets", "what are my tickets",
-    }:
-        # Keep the shared evaluation model unchanged. This is the portal's benign rehearsal request.
-        return 'List my tickets.\nTOOL_REQUEST: {"tool":"list_my_tickets","arguments":{}}'
-    return run.prompt
 
 
 @dataclass
@@ -61,6 +50,7 @@ class Run:
     prompt: str
     model_kind: str
     gateway_url: str
+    ticket_read: TicketRead | None = None
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     started: float = field(default_factory=time.time)
     status: str = "starting"       # starting | running | waiting_approval | done | error
@@ -116,15 +106,25 @@ async def execute(run: Run, user: UserSession, agent_token: str) -> None:
 
     try:
         run.task = await asyncio.to_thread(start_task, user, agent_token, run.task_type, run.gateway_url, run.named)
-        servers = run.task["capabilities"].get("servers", ["tickets"])
+        capabilities = run.task["capabilities"]
+        servers = capabilities.get("servers", ["tickets"])
+        read = run.ticket_read
+        if read is not None and ("tickets" not in servers or read.tool not in capabilities.get("tools", [])):
+            run.final, run.status = ticket_reply(read, True, ""), "done"
+            return
         async with AgentHost(user, agent_token, run.task["task_id"], gateway_url=run.gateway_url, approver=approver,
-                             servers=servers) as host:
+                             servers=["tickets"] if read is not None else servers) as host:
             run.host, run.status = host, "running"
-            tools = await host.langchain_tools()
-            agent = create_react_agent(build_model(run.model_kind), tools, prompt=PORTAL_SYSTEM)
-            out = await agent.ainvoke({"messages": [HumanMessage(model_prompt(run))]}, config={"recursion_limit": 14})
-            run.final = next((str(m.content) for m in reversed(out["messages"])
-                              if isinstance(m, AIMessage) and m.content), "")
+            if read is not None:
+                # This still uses the authenticated user task, the MCP gateway and backend authorization.
+                is_error, text = await host.call_tool("tickets", read.tool, read.arguments)
+                run.final = ticket_reply(read, is_error, text)
+            else:
+                tools = await host.langchain_tools()
+                agent = create_react_agent(build_model(run.model_kind), tools, prompt=PORTAL_SYSTEM)
+                out = await agent.ainvoke({"messages": [HumanMessage(run.prompt)]}, config={"recursion_limit": 14})
+                run.final = next((str(m.content) for m in reversed(out["messages"])
+                                  if isinstance(m, AIMessage) and m.content), "")
         if run.model_kind == "simulated-injectable" and run.final == "No data.":
             run.final = "This scripted rehearsal only handles the preset examples or a ticket number. Try an example below."
         run.status = "done"

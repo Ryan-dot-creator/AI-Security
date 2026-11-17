@@ -49,6 +49,16 @@ def main():
             page.get_by_role("button", name="Write a new request", exact=True).click()
         print("PASS: greetings get a useful answer without any tool call.")
 
+        page.get_by_label("Your request").fill("who am i ? and what is my role?")
+        page.get_by_role("button", name="Ask the assistant", exact=True).click()
+        expect(answer).to_contain_text("signed in as alice")
+        expect(answer).to_contain_text("Role: Employee")
+        expect(answer).to_contain_text("Department: Sales")
+        history = page.request.get("/api/assistant").json()
+        assert history[-1]["task_id"] is None and history[-1]["transcript"] == []
+        page.get_by_role("button", name="Write a new request", exact=True).click()
+        print("PASS: the employee identity comes from the session, with no tool call.")
+
         tabs = page.get_by_role("navigation", name="Applications")
         tabs.get_by_role("button", name=re.compile(r"^Helpdesk\b")).click()
         row = page.get_by_role("option", name=re.compile(ticket))
@@ -58,7 +68,8 @@ def main():
         print("PASS: Helpdesk shows the user's own open ticket.")
 
         tabs.get_by_role("button", name="Assistant", exact=True).click()
-        page.get_by_label("Your request").fill(f"What is the status of my ticket {ticket}?")
+        page.get_by_role("button", name="Ask the knowledge base", exact=True).click()
+        page.get_by_label("Your request").fill(ticket)
         page.get_by_role("button", name="Ask the assistant", exact=True).click()
         answer = page.locator("#thread .answer")
         expect(answer).to_contain_text(subject, timeout=60_000)

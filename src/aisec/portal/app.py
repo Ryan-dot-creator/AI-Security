@@ -25,6 +25,7 @@ from aisec.common import labctl
 from aisec.common.config import settings
 from aisec.common.oidc import UserSession, agent_token, login_user
 from aisec.portal import assistant, views
+from aisec.portal.support_intents import account_reply, ticket_read
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "acme_session"
@@ -201,15 +202,19 @@ def create_app() -> FastAPI:
             raise HTTPException(400, "Write a request of up to 4000 characters.")
         if any(r.status in ("starting", "running", "waiting_approval") for r in s.runs.values()):
             raise HTTPException(409, "The assistant is still working on your previous request.")
+        claims = jwt.decode(s.user.access_token, options={"verify_signature": False})
+        reply = assistant.introduction(prompt) or account_reply(prompt, views.profile(s.username, claims))
+        read = ticket_read(prompt)
+        if read is not None:
+            task_type = "ticket_status"
         named = {k: [str(v).strip() for v in body.get("named", {}).get(k, []) if str(v).strip()]
                  for k in views.NAMED.get(task_type, [])}
         named = {k: v for k, v in named.items() if v}
-        reply = assistant.introduction(prompt)
-        if reply is None and model_kind == "openai-compatible" and not (
+        if reply is None and read is None and model_kind == "openai-compatible" and not (
             os.environ.get("MODEL_BASE_URL") and os.environ.get("MODEL_NAME")
         ):
             raise HTTPException(503, "The helpdesk assistant is temporarily unavailable. Use Helpdesk to check your tickets.")
-        run = assistant.Run(principal(s).sub, PORTAL_POLICY, task_type, named, prompt, model_kind, "")
+        run = assistant.Run(principal(s).sub, PORTAL_POLICY, task_type, named, prompt, model_kind, "", ticket_read=read)
         s.runs[run.id] = run
         if reply is not None:
             run.final, run.status = reply, "done"
