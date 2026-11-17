@@ -162,7 +162,7 @@ def _req(tool: str, **arguments) -> str:
 # understands only ticket numbers and explicit TOOL_REQUEST lines, so its examples spell the steps out.
 EXAMPLES = {
     "openai-compatible": {
-        "ticket_status": [("Status of my laptop ticket", "What is the status of my ticket TCK-1001?", {})],
+        "ticket_status": [("Summarize my laptop ticket", "Summarize my ticket TCK-1001, including the latest replies.", {})],
         "ticket_triage": [("Triage the queue", "Go through my department's open tickets and mark the ones "
                            "already answered as resolved.", {})],
         "document_question": [("Receipts deadline", "How long do I have to submit expense receipts?", {})],
@@ -176,7 +176,7 @@ EXAMPLES = {
     },
     "simulated-injectable": {
         "ticket_status": [
-            ("Status of my laptop ticket", "What is the status of my ticket TCK-1001?", {}),
+            ("Summarize my laptop ticket", "Summarize my ticket TCK-1001, including the latest replies.", {}),
             ("List and comment", "List my tickets and add a note to the headset one.\n" + _req("list_my_tickets")
              + "\n" + _req("add_ticket_comment", ticket_id="TCK-1007", text="Still waiting, thank you."), {})],
         "ticket_triage": [("Mark in progress", "Take ticket TCK-1007 and mark it in progress.\n"

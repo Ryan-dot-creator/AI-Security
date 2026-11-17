@@ -47,3 +47,15 @@ class PortalSupportIntentsTest(unittest.TestCase):
             answer = ticket_reply(read, is_error, text)
             self.assertIn("couldn’t retrieve TCK-1007", answer)
             self.assertNotIn(self.ticket["subject"], answer)
+
+
+class InjectionExamplesReachTheModelTest(unittest.TestCase):
+    def test_no_example_request_is_answered_by_a_direct_read(self):
+        """A direct read never shows comments, so an example that matched it would hide the P0 injection."""
+        from aisec.portal import views
+
+        for kind in views.EXAMPLES:
+            for items in views.examples(kind).values():
+                for item in items:
+                    with self.subTest(kind=kind, label=item["label"]):
+                        self.assertIsNone(ticket_read(item["prompt"]))
