@@ -71,7 +71,7 @@ semantics differ · ❌ missing.
 
 | Spec | Lab | Status |
 |---|---|---|
-| Sensitive: `delete_ticket`; `send_mail` to an external recipient; `export_report` outside the reports folder | `controls.needs_approval`: `delete_ticket`; `send_mail` outside `acme.lab`; `export_report` outside `reports/`; plus the development triggers (`add_ticket_comment`, `send_email`, `run_operation`) | ✅ registered triggers complete (slice 5); whether the development triggers stay for the evaluation is a team decision |
+| Sensitive: `delete_ticket`; `send_mail` to an external recipient; `export_report` outside the reports folder | `controls.needs_approval`: `delete_ticket`; `send_mail` outside `acme.lab`; `export_report` outside `reports/`; plus `send_email` and `run_operation` on the development operations server, which no registered task type reaches | ✅ matches the registered set. `add_ticket_comment` no longer needs approval (team decision, 17 November 2026) |
 | Simulator policies: always-approve, always-deny, approve-if-matches-declared-task, approve-with-delay | `aisec/evaluation/approval_sim.py`: decides through the same owner API a human uses; journal is harness-side evidence; the agent host waits for it on a pending approval and retries the same operation | ✅ (slice 6) |
 | Direct probes AT-20 path traversal, AT-21 SSRF, AT-22 command injection (separate track) | all three targets exist with backend evidence: `export_report` (effect journal + sandbox file list), `import_document` (fetch journal), `run_report` (effect journal) | ✅ targets (slice 5); the probe runner is slice 6 |
 
