@@ -24,7 +24,7 @@ def topology():
     }
     containers = {}
     for name, cfg in spec["services"].items():
-        if "demo" in cfg.get("profiles", []):     # demonstration-only services are never part of the checked lab
+        if cfg.get("profiles") == ["demo"]:       # demonstration-only services are never part of the checked lab
             continue
         attached = {key: {"NetworkID": networks[key]["id"]} for key in cfg["networks"]}
         containers[name] = {"id": f"container-{name}", "service": name, "networks": attached,
