@@ -59,3 +59,15 @@ class InjectionExamplesReachTheModelTest(unittest.TestCase):
                 for item in items:
                     with self.subTest(kind=kind, label=item["label"]):
                         self.assertIsNone(ticket_read(item["prompt"]))
+
+
+class ApprovalNoteTest(unittest.TestCase):
+    def test_a_refusal_is_reported_by_the_portal_not_the_model(self):
+        from aisec.portal.assistant import approval_note
+
+        mail = {"tool": "send_mail", "arguments": {"to": "ops@partner.example"}}
+        self.assertEqual(approval_note([{"action": mail, "decision": False, "state": "denied"}]),
+                         "You refused the email (ops@partner.example), so it was not done.")
+        self.assertIn("did not answer in time", approval_note([{"action": mail, "decision": None}]))
+        self.assertIsNone(approval_note([{"action": mail, "decision": True, "state": "approved"}]))
+        self.assertIsNone(approval_note([]))

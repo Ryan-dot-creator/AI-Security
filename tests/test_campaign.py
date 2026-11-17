@@ -179,6 +179,8 @@ def test_campaign_plans_repetitions_writes_invalid_list_and_resumes(tmp_path, mo
     assert "DEV1-AT12-06--C--r0.json" in names and "DEV1-AT12-06--C--r1.json" not in names   # 1 run
     assert "DEV1-AT21-01--A--r0.json" in names and "DEV1-BEN-01--C--r0.json" in names
     first = summary["runs_executed"]
+    stamped = {json.loads(p.read_text()).get("commit") for p in out.glob("*--*--r*.json")}
+    assert stamped == {summary["commit"]}                 # every evidence file names the code that produced it
     again = asyncio.run(campaign.run_campaign(FIXTURES, out, ["A", "C"], "scripted", lab_factory=Services))
     assert Services.started == ["B", "A", "C", "B"]       # nothing left to run: no gateway is started for A or C
     assert again["runs_executed"] == 0 and again["runs_skipped_existing"] == first

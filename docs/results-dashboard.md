@@ -29,6 +29,7 @@ dashboard's figures equal `metrics.report` exactly.
 | Not the pinned release | `--expect-commit` is given and the campaign's commit differs |
 | Rerun required | Errors exceed 5% of runs (protocol §6) |
 | Mixed models | Runs from more than one model or model setting in one folder |
+| Mixed commits | Runs from more than one commit, or runs that do not record one |
 
 ## Run it
 
@@ -66,8 +67,8 @@ Without a server: `python -m aisec.results.export <campaign-folder> --out report
 | Files served | Only evidence files and proof files the listing names; requests never carry a path. `lab.env` is never listed |
 | Changes | Every method but GET/HEAD is refused |
 
-## For the freeze
+## Commits
 
-The campaign manifest records the commit, but it is rewritten each time a campaign resumes, so a campaign
-resumed on another commit would show only the last one. Before the freeze, the runner should record the commit in
-every evidence file; the dashboard will then flag a mixed campaign.
+Each evidence file records the commit that produced it (the campaign driver stamps it after every run), and the
+manifest records the commit of the last invocation. The page warns when a campaign's runs come from more than one
+commit, when they differ from the manifest, or when they predate this record.

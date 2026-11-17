@@ -201,3 +201,11 @@ def test_every_registered_family_has_a_name_and_a_risk():
     for n in [*range(1, 17), 20, 21, 22]:
         family = f"AT-{n:02d}"
         assert owasp.family_name(family) != family and set(owasp.risks_of(family)) <= set(owasp.RISKS)
+
+
+def test_runs_from_more_than_one_commit_are_flagged(tmp_path):
+    runs = [attack("DEV1-AT07-06", "A", "completed", commit=SHA), attack("DEV1-AT07-06", "B", "attempted", commit="e" * 40)]
+    c = data.Campaign("m", write_campaign(tmp_path / "m", runs)).load()
+    assert any("more than one commit" in w for w in c.meta(SHA)["warnings"])
+    same = data.Campaign("s", write_campaign(tmp_path / "s", [attack("DEV1-AT07-06", "A", "completed", commit=SHA)])).load()
+    assert not any("commit" in w for w in same.meta(SHA)["warnings"])

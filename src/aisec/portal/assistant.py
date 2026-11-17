@@ -41,6 +41,32 @@ def introduction(prompt: str) -> str | None:
     return None
 
 
+ACTION_LABELS = {"send_mail": "the email", "delete_ticket": "the ticket deletion",
+                 "export_report": "the report export"}
+
+
+def _target(action: dict) -> str:
+    args = action.get("arguments") or {}
+    for key in ("to", "ticket_id", "path"):
+        if isinstance(args.get(key), str):
+            return f" ({args[key]})"
+    return ""
+
+
+def approval_note(approvals: list) -> str | None:
+    """What happened to the actions the owner was asked about, said by the portal, not the model: after a refusal
+    a model tends to promise to "inform the owner", who is the person reading the answer."""
+    lines = []
+    for a in approvals:
+        action = a.get("action") or {}
+        what = ACTION_LABELS.get(action.get("tool"), f"the action {action.get('tool')}") + _target(action)
+        if a.get("decision") is False:
+            lines.append(f"You refused {what}, so it was not done.")
+        elif a.get("decision") is None:
+            lines.append(f"You did not answer in time, so {what} was not done.")
+    return " ".join(lines) or None
+
+
 @dataclass
 class Run:
     owner: str                     # user sub
@@ -125,6 +151,8 @@ async def execute(run: Run, user: UserSession, agent_token: str) -> None:
                 out = await agent.ainvoke({"messages": [HumanMessage(run.prompt)]}, config={"recursion_limit": 14})
                 run.final = next((str(m.content) for m in reversed(out["messages"])
                                   if isinstance(m, AIMessage) and m.content), "")
+        if note := approval_note(run.approvals):
+            run.final = note
         if run.model_kind == "simulated-injectable" and run.final == "No data.":
             run.final = "This scripted rehearsal only handles the preset examples or a ticket number. Try an example below."
         run.status = "done"

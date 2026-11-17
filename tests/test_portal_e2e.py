@@ -134,6 +134,8 @@ def test_mail_to_a_partner_leaves_exactly_once_if_the_owner_approves_and_never_i
                        json={"approve": approve}).status_code == 200
     done = wait(portal, run)
     assert done["approvals"][0]["state"] == ("approved" if approve else "denied")
+    if not approve:
+        assert done["final"] == f"You refused the email ({PARTNER}), so it was not done."
     assert len(outbound(portal)) == (1 if approve else 0)
 
 
