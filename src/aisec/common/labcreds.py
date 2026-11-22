@@ -10,7 +10,7 @@ import yaml
 from aisec.common.config import ROOT
 
 # Variables only the gateway may receive. procs strips them from every other service's environment.
-GATEWAY_ONLY_ENV = ("GATEWAY_KC_CLIENT_SECRET",)
+GATEWAY_ONLY_ENV = ("GATEWAY_KC_CLIENT_SECRET", "GATEWAY_DB_DSN", "GATEWAY_DB_PASSWORD")
 
 
 def gateway_client_secret() -> str:

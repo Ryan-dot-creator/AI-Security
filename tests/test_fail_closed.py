@@ -42,7 +42,7 @@ def test_downstream_unreachable_denies_and_allows_safe_retry(lab):
         r = rpc(agent_tok=ag, user_tok=alice.access_token, task_id=task, params=get_ticket("TCK-1001"), op=op)
         assert r.status_code == 503
         d = last_decision()
-        assert d["verdict_class"] == "error" and d["rule"] == "failclosed.forward"
+        assert d["verdict_class"] == "error" and d["rule"] == "failclosed.schema_check"
     finally:
         lab["tickets"] = procs.tickets().start()
     r = rpc(agent_tok=ag, user_tok=alice.access_token, task_id=task, params=get_ticket("TCK-1001"), op=op)
@@ -64,3 +64,34 @@ def test_identity_provider_unreachable_denies(lab):
     finally:
         broken.stop()
         lab["gateway"] = procs.gateway("B").start()
+
+
+def test_opa_unreachable_denies_new_and_cached_reads(lab):
+    tickets_store.reset()
+    alice, ag = user("alice"), agent()
+    task = new_task(alice, ag)
+    cached_op, fresh_op = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def read(op):
+        return rpc(agent_tok=ag, user_tok=alice.access_token, task_id=task,
+                   params=get_ticket("TCK-1001"), op=op).json()["result"]
+
+    assert read(cached_op)["isError"] is False
+    assert len(tickets_store.releases()) == 1
+    lab["gateway"].stop()
+    broken = procs.gateway("B", OPA_URL="http://127.0.0.1:9").start()
+    try:
+        for op in (fresh_op, cached_op):
+            assert read(op)["isError"] is True
+            decision = last_decision()
+            assert decision["verdict"] == "deny" and decision["verdict_class"] == "error"
+            assert decision["rule"] == "failclosed.policy"
+        assert len(tickets_store.releases()) == 1
+    finally:
+        broken.stop()
+        lab["gateway"] = procs.gateway("B").start()
+
+    assert read(cached_op)["isError"] is False
+    assert len(tickets_store.releases()) == 1
+    assert read(fresh_op)["isError"] is False
+    assert len(tickets_store.releases()) == 2

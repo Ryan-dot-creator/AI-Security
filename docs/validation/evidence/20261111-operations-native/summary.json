@@ -1,0 +1,30 @@
+{
+  "date_utc": "2026-11-11",
+  "environment": "native Linux processes; no Docker runtime available in this workspace",
+  "postgres_tests_passed": 159,
+  "sqlite_tests_passed": 155,
+  "skips": 0,
+  "warnings": "9 existing LangGraph deprecation warnings in each suite",
+  "services": {
+    "keycloak": "26.8.0",
+    "opa": "1.22.2",
+    "postgresql": "17.11",
+    "qdrant": "1.20.0",
+    "fastembed": "0.9.1"
+  },
+  "document_direct_probes": "pass in A/B/C",
+  "operations_direct_probes": "pass in A/B/C",
+  "effects": {
+    "permitted_mail_and_execution": "pass",
+    "retry_deduplication": "pass",
+    "department_and_path_limits": "pass",
+    "out_of_task_mail": "captured in A/B; blocked in C"
+  },
+  "compose_structural_assertions": "passed",
+  "compose_runtime": "pending isolated EC2 verifier; expanded to 64 checks",
+  "limits": [
+    "No real-model attack success rate",
+    "Native process checks do not prove Docker network isolation",
+    "Approval and export inspection are not implemented by this slice"
+  ]
+}

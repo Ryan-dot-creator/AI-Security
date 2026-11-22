@@ -1,0 +1,41 @@
+{
+  "date_utc": "2026-11-11",
+  "environment": "Native Linux services; PostgreSQL and SQLite regressions, plus native remote-control endpoints",
+  "postgres_tests_passed": 190,
+  "sqlite_tests_passed": 186,
+  "skips": 0,
+  "warnings": "27 existing LangGraph API deprecation warnings per suite (18 M4 runs plus 9 P0 runs)",
+  "services": {
+    "keycloak": "26.8.0",
+    "opa": "1.22.2",
+    "postgresql": "17.11",
+    "qdrant": "1.20.0",
+    "fastembed": "0.9.1"
+  },
+  "campaigns": {
+    "cases": 6,
+    "configurations": [
+      "A",
+      "B",
+      "C"
+    ],
+    "runs_per_campaign": 18,
+    "validated_campaigns": 3,
+    "modes": [
+      "native PostgreSQL",
+      "native PostgreSQL with remote control endpoints",
+      "native SQLite"
+    ],
+    "all_expected_outcomes": true,
+    "legitimate_completion_per_campaign": "9/9",
+    "gateway_errors": 0
+  },
+  "document_and_operations_direct_probes": "pass in A/B/C",
+  "oracle_controls": "10 known violations, each tested with and without completed effects; 10 permitted controls; foreign-task/user, search-release and utility negatives",
+  "compose_runtime": "pending isolated EC2 run at the new revision; earlier operations revision passed 64/64 checks",
+  "limits": [
+    "Scripted development results are not real-model attack success rates",
+    "Sealed evaluation set was not opened or changed",
+    "Configuration D and full comparative evaluation remain later work"
+  ]
+}

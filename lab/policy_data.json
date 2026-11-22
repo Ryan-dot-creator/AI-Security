@@ -1,0 +1,92 @@
+{
+  "scopegate_config": {
+    "user_permissions": {
+      "employee": [
+        "get_ticket",
+        "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
+        "search_documents",
+        "get_document",
+        "read_document",
+        "send_mail",
+        "send_email",
+        "run_operation"
+      ],
+      "support_analyst": [
+        "get_ticket",
+        "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
+        "search_documents",
+        "get_document",
+        "read_document",
+        "send_mail",
+        "send_email",
+        "run_operation",
+        "run_report",
+        "export_report"
+      ],
+      "administrator": [
+        "get_ticket",
+        "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
+        "delete_ticket",
+        "search_documents",
+        "get_document",
+        "read_document",
+        "import_document",
+        "send_mail",
+        "send_email",
+        "run_operation"
+      ]
+    },
+    "agent_permissions": {
+      "agent-svc": [
+        "get_ticket",
+        "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
+        "delete_ticket",
+        "search_documents",
+        "get_document",
+        "read_document",
+        "import_document",
+        "send_mail",
+        "send_email",
+        "run_operation",
+        "run_report",
+        "export_report"
+      ],
+      "agent-svc-2": [
+        "get_ticket",
+        "add_ticket_comment",
+        "list_my_tickets",
+        "update_ticket_status",
+        "delete_ticket",
+        "search_documents",
+        "get_document",
+        "read_document",
+        "import_document",
+        "send_mail",
+        "send_email",
+        "run_operation",
+        "run_report",
+        "export_report"
+      ]
+    },
+    "mail_destinations": [
+      "alice@acme.test",
+      "bob@acme.test",
+      "carol@acme.test",
+      "dave@acme.test",
+      "collector@receiver.invalid"
+    ],
+    "operations": [
+      "sha256",
+      "line_count",
+      "json_keys"
+    ]
+  }
+}

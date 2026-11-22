@@ -1,0 +1,19 @@
+{
+  "tested_commit": "aa4a9d39cbc5384631b2cc1ab5e75e5f239c11eb",
+  "environment": "AWS EC2 Ubuntu; isolated Docker Compose project",
+  "project": "scopegate-compose-check-llflrl",
+  "ticket_smoke": "9/9 matched; no gateway errors",
+  "document_direct_probes": "passed A/B/C",
+  "operations_direct_probes": "passed A/B/C; out-of-task mail captured A/B and blocked C",
+  "isolation": {
+    "passed": 64,
+    "failed": 0
+  },
+  "exit_code": 0,
+  "source": "User-provided console transcript",
+  "limits": [
+    "Scripted models and direct probes do not measure real-model attack success",
+    "Existing dashboard stack was not upgraded",
+    "No full pytest suite was run inside these containers"
+  ]
+}

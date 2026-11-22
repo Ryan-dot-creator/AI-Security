@@ -1,5 +1,7 @@
 # Roadmap to the early-December deadline
 
+> **10 November update:** The team is retaining the full v2.1 scope and is not adopting D-13. The professor expects the completed project at the next validation in approximately two weeks. See the [full-scope validation plan](validation/final-validation-plan.md) for the working schedule. The dates and proposal below are kept for reference.
+
 Plan of record. The full milestone gates, issue criteria and integrity rules are in
 [`roadmap/GitHub-Roadmap-v2-full.md`](roadmap/GitHub-Roadmap-v2-full.md). This page adds the real calendar and the scope
 proposal for it. Baseline: cahier v2.1 (frozen). The team works from one shared queue with joint review

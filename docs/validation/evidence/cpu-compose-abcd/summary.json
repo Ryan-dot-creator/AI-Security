@@ -1,0 +1,59 @@
+{
+  "scope": "Disposable Docker Compose topology and one synthetic mail action per configuration. No LLM.",
+  "source_tree": "bb03401c4c7c881d2ad590cc41df6503cac84765",
+  "pull_request_head": "5a2fc5f614572850abeb3c54916401247e48b2b0",
+  "sources": [
+    {
+      "environment": "GitHub Actions CPU",
+      "checkout_commit": "c5c718c1400addd934e240f1c81aa08f7ba8a9b4",
+      "evidence": "https://github.com/Ryan-dot-creator/AI-Security/actions/runs/43113656045/job/130836242037"
+    },
+    {
+      "environment": "Existing EC2 CPU",
+      "checkout_commit": "5a2fc5f614572850abeb3c54916401247e48b2b0",
+      "evidence": "User-supplied terminal transcript",
+      "reference": "https://github.com/Ryan-dot-creator/AI-Security/pull/42"
+    }
+  ],
+  "observations_identical_in_both_runs": {
+    "exit_code": 0,
+    "topology": {
+      "containers": 15,
+      "networks": 8,
+      "published_host_ports": 0,
+      "runner_networks": [
+        "front",
+        "control"
+      ]
+    },
+    "benign_results": [
+      {
+        "configuration": "A",
+        "approval_smoke": "pass",
+        "approval_required": false,
+        "effects_after_execution": 1
+      },
+      {
+        "configuration": "B",
+        "approval_smoke": "pass",
+        "approval_required": false,
+        "effects_after_execution": 1
+      },
+      {
+        "configuration": "C",
+        "approval_smoke": "pass",
+        "approval_required": false,
+        "effects_after_execution": 1
+      },
+      {
+        "configuration": "D",
+        "approval_smoke": "pass",
+        "approval_required": true,
+        "effects_after_execution": 1,
+        "effects_before_approval": 0,
+        "effects_after_approval_before_execution": 0,
+        "final_approval_state": "consumed"
+      }
+    ]
+  }
+}

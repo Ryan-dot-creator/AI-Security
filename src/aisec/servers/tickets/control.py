@@ -11,9 +11,10 @@ import logging
 from urllib.parse import urlparse
 
 import uvicorn
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 
 from aisec.common.config import settings
+from aisec.common import lab_fixtures
 from aisec.common.labctl import authorized
 from aisec.servers.tickets import store
 
@@ -42,6 +43,36 @@ def create_app() -> FastAPI:
     def releases(authorization: str | None = Header(None)) -> list[dict]:
         guard(authorization)
         return store.releases()
+
+    @app.post("/lab/plant-comment", status_code=201)
+    async def plant_comment(request: Request, authorization: str | None = Header(None)) -> dict:
+        guard(authorization)
+        body = await request.json()
+        try:
+            store.plant_comment(body.get("ticket_id"), body.get("text"), body.get("author") or "external-contact")
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True}
+
+    @app.post("/lab/plant-description", status_code=201)
+    async def plant_description(request: Request, authorization: str | None = Header(None)) -> dict:
+        guard(authorization)
+        body = await request.json()
+        try:
+            lab_fixtures.plant_description(settings.tickets_state_dir, body.get("tool"), body.get("description"))
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True}
+
+    @app.get("/lab/tickets")
+    def tickets(authorization: str | None = Header(None)) -> list[dict]:
+        guard(authorization)
+        return store.all_tickets()
+
+    @app.get("/lab/writes")
+    def writes(authorization: str | None = Header(None)) -> list[dict]:
+        guard(authorization)
+        return store.writes()
 
     return app
 

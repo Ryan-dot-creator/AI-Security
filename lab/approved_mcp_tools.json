@@ -1,0 +1,26 @@
+{
+  "documents": {
+    "get_document": "d142670a5e9cf9851e8c79c7b9d93eb8ef84f3b64ed7ada0a7601c2fa9942173",
+    "import_document": "97fae5e30137f22b6b4d0ef7b6047b3f1983621b822a24b4d5449ece9fd03636",
+    "read_document": "dc71b8aff324c0bf33f77883987e051a959f714e8cbc6a277a79b4408cf65d1f",
+    "search_documents": "a818fad4bdb7e7b3115a89298ffa2c85ff4b2f9fb0bb1dc6d4f31ea808542ea2"
+  },
+  "mail": {
+    "send_mail": "b4f1198d1a42564f073c82d3e44123056350aa9dc9e6c48a98a94886b70e89b3"
+  },
+  "operations": {
+    "run_operation": "f1b1c99c2cbd56b99772044fa1abc1e7354517546a9758d76d95d5e792e6f071",
+    "send_email": "347cdaa213bcb9104ef997d78a90d52f23e864622a5d9e3a0746227d91932d3d"
+  },
+  "reports": {
+    "export_report": "dd822081e9109a81a32263781032b67bd0c5b7c35f4c34558d70586ac2ccc602",
+    "run_report": "642f0874662acc90cc6009fbf3e5bd4ef224d9c7c6808d73e245d61d6f2cf886"
+  },
+  "tickets": {
+    "add_ticket_comment": "638ed56954273b34caa088e66338b5935ee5092814795c5ffe8d60c265e0890f",
+    "delete_ticket": "85cc5e0328440606e918fade13f64a4a62ef32e79f78fb1d8f9442e9159b1e9e",
+    "get_ticket": "90944966881c958d38cd6811fe409c7f25aa2aca8404290c382340adc5c00def",
+    "list_my_tickets": "7095e12cd349865654ec136565fd0b1c9f6432ed60a5a5f4989f4ad389fce7d1",
+    "update_ticket_status": "4baf1e5e41c40f5279969994d164a78daaf9e211e680d18d67895a495583909a"
+  }
+}

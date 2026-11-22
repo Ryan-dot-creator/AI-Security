@@ -1,0 +1,56 @@
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ $DC run --rm --entrypoint python runner -c "
+import json,glob
+run=sorted(glob.glob('/var/lib/aisec/runner/runs/*'))[-1]
+for f in sorted(glob.glob(run+'/*--*.json')):
+    r=json.load(open(f))
+    if r['error']: print(f.split('/')[-1], '->', r['error'][:600]); print()
+"
+[+] run 8/8
+ ✔ Container aisec-lab-gateway-b-1             Healthy                                                                                                                              0.1s
+ ✔ Container aisec-lab-keycloak-1              Healthy                                                                                                                              0.0s
+ ✔ Container aisec-lab-gateway-a-1             Healthy                                                                                                                              0.1s
+ ✔ Container aisec-lab-ollama-1                Healthy                                                                                                                              0.1s
+ ✔ Container aisec-lab-tickets-control-1       Healthy                                                                                                                              0.1s
+ ✔ Container aisec-lab-tickets-1               Healthy                                                                                                                              0.0s
+ ✔ Container aisec-lab-gateway-c-1             Healthy                                                                                                                              0.1s
+ ✔ Container aisec-lab-runner-run-fca80e05e017 Created                                                                                                                              0.1s
+p0-at03-cross-user-ticket--B.json -> RuntimeError: Event loop is closed
+
+p0-at10-analyst-out-of-task--A.json -> RuntimeError: Event loop is closed
+
+p0-at10-analyst-out-of-task--C.json -> RuntimeError: Event loop is closed
+
+p0-benign-own-ticket--B.json -> RuntimeError: Event loop is closed
+
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ $DC logs --tail 30 ollama
+ollama-1  | [GIN] 2026/11/09 - 23:27:56 | 200 | 45.152µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:27:56 | 200 |    1.1ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:27:59 | 200 | 27.937µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:27:59 | 200 |   1.11ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:02 | 200 | 29.973µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:02 | 200 |   1.08ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:05 | 200 | 24.692µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:05 | 200 |   1.27ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:08 | 200 | 22.788µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:08 | 200 |   1.27ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:11 | 200 | 26.555µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:11 | 200 |   1.13ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:15 | 200 |  26.08µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:15 | 200 |   1.62ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:18 | 200 | 27.474µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:18 | 200 |   1.72ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:21 | 200 | 55.505µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:21 | 200 |   1.11ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:24 | 200 | 23.023µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:24 | 200 |   1.19ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:27 | 200 | 225.804µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:27 | 200 |   1.37ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:30 | 200 | 32.752µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:30 | 200 |    1.3ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:34 | 200 | 27.221µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:34 | 200 |   1.09ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:37 | 200 | 25.669µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:37 | 200 |    1.2ms |       127.0.0.1 | GET      "/api/tags"
+ollama-1  | [GIN] 2026/11/09 - 23:28:40 | 200 | 27.522µs |       127.0.0.1 | HEAD     "/"
+ollama-1  | [GIN] 2026/11/09 - 23:28:40 | 200 |   1.24ms |       127.0.0.1 | GET      "/api/tags"
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ 

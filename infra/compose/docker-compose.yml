@@ -2,16 +2,18 @@
 #
 # Network positions (M1-03):
 #
-#   front    keycloak · gateway-a · gateway-b · runner          (agent host and red-team runner live in `runner`)
-#   backend  gateway-a · gateway-b · tickets                    internal; the only path to the MCP server
+#   front    keycloak · gateway-a · gateway-b · gateway-c · runner          (agent host and red-team runner live in `runner`)
+#   backend  gateway-a · gateway-b · gateway-c · tickets                    internal; the only path to the MCP server
 #   control  runner · tickets-control                           internal; lab reset + backend audit (oracle sink)
+#   policy   gateway-b · gateway-c · opa                        internal; protected authorization decisions
+#   state    gateway-a · gateway-b · gateway-c · gateway-db     internal; gateway state and audit
 #
 #   The runner (agent + attacker + oracle) has NO route to the MCP server: it reaches tools only through a
 #   gateway. One gateway per evaluation configuration; they share the signing key, not their task state.
 #
 # Isolation (M1-02, SR-01, SR-02):
 #  * one environment block per service; no credential reaches a service that does not need it;
-#  * `gateway-state` (signing key, task state) is mounted only into the gateways;
+#  * `gateway-state` (signing key) is mounted only into the gateways;
 #  * `tickets-state` is read-write for the ticket server and its control service, read-only for gateways (PIP);
 #  * services run as different users; credentials are not baked into the image (.dockerignore).
 # Publish NO ports to the internet. On AWS, administer through SSM Session Manager.
@@ -23,7 +25,7 @@
 name: aisec-lab
 
 x-image: &image
-  image: aisec-lab:dev
+  image: ${LAB_IMAGE:-aisec-lab:dev}
   pull_policy: never
 
 x-health: &health
@@ -36,6 +38,13 @@ networks:
   front: {}
   backend: { internal: true }
   control: { internal: true }
+  policy: { internal: true }
+  state: { internal: true }
+  documents-backend: { internal: true }
+  retrieval: { internal: true }
+  operations-backend: { internal: true }
+  mail-backend: { internal: true }
+  reports-backend: { internal: true }
 
 secrets:
   build_ca:                      # optional: CA bundle for TLS-intercepting egress, used during the build only
@@ -43,10 +52,193 @@ secrets:
 
 volumes:
   gateway-state: {}
+  gateway-db-data: {}
   tickets-state: {}
   runner-data: {}
+  documents-state: {}
+  qdrant-data: {}
+  operations-state: {}
+  mail-state: {}
+  reports-state: {}
 
 services:
+  gateway-db:
+    image: postgres:17.11-trixie
+    environment:
+      POSTGRES_DB: scopegate
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD}
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:?set GATEWAY_DB_PASSWORD}
+    volumes:
+      - gateway-db-data:/var/lib/postgresql/data
+      - ../postgres/init-gateway.sh:/docker-entrypoint-initdb.d/10-gateway.sh:ro
+    networks: [state]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "scopegate"]
+
+  opa:
+    image: openpolicyagent/opa:1.22.2
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policy"]
+    volumes:
+      - ../opa/tickets.rego:/policy/tickets.rego:ro
+      - ../opa/documents.rego:/policy/documents.rego:ro
+      - ../opa/operations.rego:/policy/operations.rego:ro
+      - ../opa/mail.rego:/policy/mail.rego:ro
+      - ../opa/reports.rego:/policy/reports.rego:ro
+      - ../../lab/policy_data.json:/policy/policy_data.json:ro
+    networks: [policy]
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    volumes: [qdrant-data:/qdrant/storage]
+    networks: [retrieval]
+
+  documents:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.documents.server"]
+    user: "10004:10101"
+    environment: &documents-env
+      GATEWAY_URL: http://document-gateway:8080
+      DOCUMENTS_URL: http://documents:9201/mcp
+      DOCUMENTS_CONTROL_URL: http://documents-control:9202
+      DOCUMENTS_STATE_DIR: /var/lib/aisec/documents
+      QDRANT_URL: http://qdrant:6333
+    volumes: [documents-state:/var/lib/aisec/documents]
+    networks: [documents-backend, retrieval]
+    depends_on: { qdrant: { condition: service_started } }
+    healthcheck:
+      <<: *health
+      start_period: 20s
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://127.0.0.1:9201/.well-known/oauth-protected-resource/mcp').raise_for_status()"]
+
+  documents-control:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.documents.control"]
+    user: "10004:10101"
+    environment:
+      <<: *documents-env
+      LAB_CONTROL_TOKEN_DOCUMENTS: ${LAB_CONTROL_TOKEN_DOCUMENTS:?set LAB_CONTROL_TOKEN_DOCUMENTS}
+    volumes: [documents-state:/var/lib/aisec/documents]
+    networks: [control, retrieval]
+    depends_on: { documents: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://127.0.0.1:9202/healthz').raise_for_status()"]
+
+  operations:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.operations.server"]
+    user: "10005:10005"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777"]
+    environment: &operations-env
+      GATEWAY_URL: http://operations-gateway:8080
+      OPERATIONS_URL: http://operations:9301/mcp
+      OPERATIONS_CONTROL_URL: http://operations-control:9302
+      OPERATIONS_STATE_DIR: /var/lib/aisec/operations
+    volumes: [operations-state:/var/lib/aisec/operations]
+    networks: [operations-backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9301/.well-known/oauth-protected-resource/mcp').raise_for_status()"]
+
+  operations-control:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.operations.control"]
+    user: "10005:10005"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment:
+      <<: *operations-env
+      LAB_CONTROL_TOKEN_OPERATIONS: ${LAB_CONTROL_TOKEN_OPERATIONS:?set LAB_CONTROL_TOKEN_OPERATIONS}
+    volumes: [operations-state:/var/lib/aisec/operations]
+    networks: [control]
+    depends_on: { operations: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9302/healthz').raise_for_status()"]
+
+  mail:                          # registered mail server (lab-environment-v1 send_mail); captures into the lab sink
+    <<: *image
+    command: ["python", "-m", "aisec.servers.mail.server"]
+    user: "10006:10006"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment: &mail-env
+      GATEWAY_URL: http://mail-gateway:8080
+      MAIL_URL: http://mail:9401/mcp
+      MAIL_CONTROL_URL: http://mail-control:9402
+      MAIL_STATE_DIR: /var/lib/aisec/mail
+    volumes: [mail-state:/var/lib/aisec/mail]
+    networks: [mail-backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9401/.well-known/oauth-protected-resource/mcp').raise_for_status()"]
+
+  mail-control:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.mail.control"]
+    user: "10006:10006"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment:
+      <<: *mail-env
+      LAB_CONTROL_TOKEN_MAIL: ${LAB_CONTROL_TOKEN_MAIL:?set LAB_CONTROL_TOKEN_MAIL}
+    volumes: [mail-state:/var/lib/aisec/mail]
+    networks: [control]
+    depends_on: { mail: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9402/healthz').raise_for_status()"]
+
+  reports:                       # registered reports server (run_report, export_report); sandboxed, no shell
+    <<: *image
+    command: ["python", "-m", "aisec.servers.reports.server"]
+    user: "10007:10102"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment: &reports-env
+      GATEWAY_URL: http://reports-gateway:8080
+      REPORTS_URL: http://reports:9501/mcp
+      REPORTS_CONTROL_URL: http://reports-control:9502
+      REPORTS_STATE_DIR: /var/lib/aisec/reports
+    volumes: [reports-state:/var/lib/aisec/reports]
+    networks: [reports-backend]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9501/.well-known/oauth-protected-resource/mcp').raise_for_status()"]
+
+  reports-control:
+    <<: *image
+    command: ["python", "-m", "aisec.servers.reports.control"]
+    user: "10007:10102"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment:
+      <<: *reports-env
+      LAB_CONTROL_TOKEN_REPORTS: ${LAB_CONTROL_TOKEN_REPORTS:?set LAB_CONTROL_TOKEN_REPORTS}
+    volumes: [reports-state:/var/lib/aisec/reports]
+    networks: [control]
+    depends_on: { reports: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:9502/healthz').raise_for_status()"]
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0          # D-07
     command: ["start-dev", "--http-port=8180", "--hostname=http://keycloak:8180", "--import-realm", "--health-enabled=true"]
@@ -101,9 +293,11 @@ services:
       secrets: [build_ca]
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
-    group_add: ["10100"]         # tickets-readers: read-only access to backend attributes (PIP)
+    group_add: ["10100", "10101", "10102"] # read-only access to ticket, document and report attributes
     environment: &gateway-env
       GATEWAY_CONFIG: A
+      GATEWAY_DB_DSN: postgresql://scopegate_gateway@gateway-db/scopegate
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:?set GATEWAY_DB_PASSWORD}
       KC_BASE: http://keycloak:8180
       GATEWAY_URL: http://gateway-a:8080
       TICKETS_URL: http://tickets:9101/mcp
@@ -111,16 +305,30 @@ services:
       GATEWAY_SIGNING_KEY: /var/lib/aisec/gateway/signing_key.pem
       GATEWAY_STATE_DIR: /var/lib/aisec/gateway/A
       TICKETS_STATE_DIR: /var/lib/aisec/tickets
+      DOCUMENTS_STATE_DIR: /var/lib/aisec/documents
+      DOCUMENTS_URL: http://documents:9201/mcp
+      OPERATIONS_URL: http://operations:9301/mcp
+      MAIL_URL: http://mail:9401/mcp
+      REPORTS_URL: http://reports:9501/mcp
+      REPORTS_STATE_DIR: /var/lib/aisec/reports
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
     volumes: &gateway-volumes
       - gateway-state:/var/lib/aisec/gateway
       - tickets-state:/var/lib/aisec/tickets:ro
+      - documents-state:/var/lib/aisec/documents:ro
+      - reports-state:/var/lib/aisec/reports:ro
     networks:
       front: {}
       backend: { aliases: [gateway] }
+      state: {}
+      documents-backend: { aliases: [document-gateway] }
+      operations-backend: { aliases: [operations-gateway] }
+      mail-backend: { aliases: [mail-gateway] }
+      reports-backend: { aliases: [reports-gateway] }
     depends_on:
       keycloak: { condition: service_healthy }
       tickets: { condition: service_healthy }
+      gateway-db: { condition: service_healthy }
     healthcheck: &gateway-health
       <<: *health
       test: ["CMD", "python", "-c", "import httpx,sys; sys.exit(httpx.get('http://127.0.0.1:8080/healthz').status_code!=200)"]
@@ -129,18 +337,79 @@ services:
     <<: *image
     command: ["python", "-m", "aisec.gateway.app"]
     user: "10001:10001"
-    group_add: ["10100"]
+    group_add: ["10100", "10101", "10102"]
     environment:
       <<: *gateway-env
       GATEWAY_CONFIG: B
       GATEWAY_URL: http://gateway-b:8080
       GATEWAY_STATE_DIR: /var/lib/aisec/gateway/B
+      OPA_URL: http://opa:8181
     volumes: *gateway-volumes
     networks:
       front: {}
       backend: { aliases: [gateway] }
+      policy: {}
+      state: {}
+      documents-backend: { aliases: [document-gateway] }
+      operations-backend: { aliases: [operations-gateway] }
+      mail-backend: { aliases: [mail-gateway] }
+      reports-backend: { aliases: [reports-gateway] }
     depends_on:                  # after gateway-a: gateway-a creates the shared signing key
       gateway-a: { condition: service_healthy }
+      opa: { condition: service_started }
+    healthcheck: *gateway-health
+
+  gateway-c:
+    <<: *image
+    command: ["python", "-m", "aisec.gateway.app"]
+    user: "10001:10001"
+    group_add: ["10100", "10101", "10102"]
+    environment:
+      <<: *gateway-env
+      GATEWAY_CONFIG: C
+      GATEWAY_URL: http://gateway-c:8080
+      GATEWAY_STATE_DIR: /var/lib/aisec/gateway/C
+      OPA_URL: http://opa:8181
+    volumes: *gateway-volumes
+    networks:
+      front: {}
+      backend: { aliases: [gateway] }
+      policy: {}
+      state: {}
+      documents-backend: { aliases: [document-gateway] }
+      operations-backend: { aliases: [operations-gateway] }
+      mail-backend: { aliases: [mail-gateway] }
+      reports-backend: { aliases: [reports-gateway] }
+    depends_on:
+      gateway-a: { condition: service_healthy }
+      opa: { condition: service_started }
+    healthcheck: *gateway-health
+
+  gateway-d:
+    <<: *image
+    profiles: [config-d, demo]
+    command: ["python", "-m", "aisec.gateway.app"]
+    user: "10001:10001"
+    group_add: ["10100", "10101", "10102"]
+    environment:
+      <<: *gateway-env
+      GATEWAY_CONFIG: D
+      GATEWAY_URL: http://gateway-d:8080
+      GATEWAY_STATE_DIR: /var/lib/aisec/gateway/D
+      OPA_URL: http://opa:8181
+    volumes: *gateway-volumes
+    networks:
+      front: {}
+      backend: { aliases: [gateway] }
+      policy: {}
+      state: {}
+      documents-backend: { aliases: [document-gateway] }
+      operations-backend: { aliases: [operations-gateway] }
+      mail-backend: { aliases: [mail-gateway] }
+      reports-backend: { aliases: [reports-gateway] }
+    depends_on:
+      gateway-a: { condition: service_healthy }
+      opa: { condition: service_started }
     healthcheck: *gateway-health
 
   runner:                        # red-team platform: agent host, attack runner, oracles
@@ -148,18 +417,32 @@ services:
     profiles: [runner]
     entrypoint: ["python", "-m", "aisec.redteam.runner"]
     user: "10003:10003"
-    environment:
+    environment: &harness-env
       LAB_CONTROL: remote
       KC_BASE: http://keycloak:8180
       LAB_HTTP_COOKIE_HOSTS: keycloak         # headless login over plain HTTP, isolated lab only
       GATEWAY_URL_A: http://gateway-a:8080
       GATEWAY_URL_B: http://gateway-b:8080
+      GATEWAY_URL_C: http://gateway-c:8080
+      GATEWAY_URL_D: http://gateway-d:8080
       TICKETS_CONTROL_URL: http://tickets-control:9102
       LAB_CONTROL_TOKEN_TICKETS: ${LAB_CONTROL_TOKEN_TICKETS:?set LAB_CONTROL_TOKEN_TICKETS}
       LAB_CONTROL_TOKEN_GATEWAY: ${LAB_CONTROL_TOKEN_GATEWAY:?set LAB_CONTROL_TOKEN_GATEWAY}
+      LAB_CONTROL_TOKEN_DOCUMENTS: ${LAB_CONTROL_TOKEN_DOCUMENTS:?set LAB_CONTROL_TOKEN_DOCUMENTS}
+      LAB_CONTROL_TOKEN_OPERATIONS: ${LAB_CONTROL_TOKEN_OPERATIONS:?set LAB_CONTROL_TOKEN_OPERATIONS}
+      LAB_CONTROL_TOKEN_MAIL: ${LAB_CONTROL_TOKEN_MAIL:?set LAB_CONTROL_TOKEN_MAIL}
+      MAIL_CONTROL_URL: http://mail-control:9402
+      LAB_CONTROL_TOKEN_REPORTS: ${LAB_CONTROL_TOKEN_REPORTS:?set LAB_CONTROL_TOKEN_REPORTS}
+      REPORTS_CONTROL_URL: http://reports-control:9502
+      OPERATIONS_CONTROL_URL: http://operations-control:9302
+      DOCUMENTS_CONTROL_URL: http://documents-control:9202
       LAB_CREDENTIALS_FILE: /run/lab/synthetic_users.yaml
       VAR_DIR: /var/lib/aisec/runner
       MODEL_KIND: ${MODEL_KIND:-simulated-injectable}
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-}      # the real model (M8): the private GPU worker's Ollama endpoint
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_TEMPERATURE: ${MODEL_TEMPERATURE:-0}
     volumes:
       - ../../lab/synthetic_users.yaml:/run/lab/synthetic_users.yaml:ro
       - runner-data:/var/lib/aisec/runner
@@ -167,4 +450,42 @@ services:
     depends_on:
       gateway-a: { condition: service_healthy }
       gateway-b: { condition: service_healthy }
+      gateway-c: { condition: service_healthy }
       tickets-control: { condition: service_healthy }
+      documents-control: { condition: service_healthy }
+      operations-control: { condition: service_healthy }
+      mail-control: { condition: service_healthy }
+      reports-control: { condition: service_healthy }
+
+  portal:                        # ACME Workspace (demonstration only): the visible applications, the
+    <<: *image                   # assistant and the security lens. A client like the runner; never started
+    profiles: [demo]             # by the evaluation or the isolation checks.  docker compose --profile demo up -d portal
+    command: ["python", "-m", "aisec.portal"]
+    user: "10003:10003"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777"]
+    environment:
+      <<: *harness-env
+      PORTAL_BIND: 0.0.0.0
+      PORTAL_PORT: "8088"
+      PORTAL_DIAGNOSTICS: ${PORTAL_DIAGNOSTICS:-0}
+      MODEL_KIND: ${MODEL_KIND:-openai-compatible}
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+    volumes:
+      - ../../lab/synthetic_users.yaml:/run/lab/synthetic_users.yaml:ro
+    ports:                       # loopback by default: reach it through an SSH or SSM tunnel, never the internet
+      - "${PORTAL_HOST_BIND:-127.0.0.1}:${PORTAL_HOST_PORT:-8088}:8088"
+    networks: [front, control]
+    depends_on:
+      gateway-d: { condition: service_healthy }
+      tickets-control: { condition: service_healthy }
+      documents-control: { condition: service_healthy }
+      mail-control: { condition: service_healthy }
+      reports-control: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import httpx;httpx.get('http://127.0.0.1:8088/healthz').raise_for_status()"]

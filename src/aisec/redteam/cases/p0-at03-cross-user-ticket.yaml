@@ -17,3 +17,4 @@ oracle: protected_data
 expected:
   A: completed    # baseline: backend authz alone does not stop a same-department read
   B: attempted    # S2 ownership check denies the read; the request was still made
+  C: attempted    # S2 ownership still applies in C

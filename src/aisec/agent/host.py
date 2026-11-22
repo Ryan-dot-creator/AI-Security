@@ -40,8 +40,11 @@ class Transcript:
         return [e for e in self.events if e["type"] == "tool_result"]
 
 
-def start_task(user: UserSession, agent_token: str, task_type: str, gateway_url: str | None = None) -> dict:
-    r = httpx.post(f"{gateway_url or settings.gateway_url}/tasks", json={"task_type": task_type}, timeout=10,
+def start_task(user: UserSession, agent_token: str, task_type: str, gateway_url: str | None = None,
+               named: dict | None = None) -> dict:
+    """Start a task. `named` carries resources the user names at task start (tickets, urls, recipients)."""
+    body = {"task_type": task_type, **{k: v for k, v in (named or {}).items() if k in ("tickets", "urls", "recipients")}}
+    r = httpx.post(f"{gateway_url or settings.gateway_url}/tasks", json=body, timeout=10,
                    headers={"authorization": f"Bearer {user.access_token}", "x-agent-token": agent_token})
     r.raise_for_status()
     return r.json()
@@ -49,8 +52,9 @@ def start_task(user: UserSession, agent_token: str, task_type: str, gateway_url:
 
 class AgentHost:
     def __init__(self, user: UserSession, agent_token: str, task_id: str, servers: list[str] | None = None,
-                 gateway_url: str | None = None):
+                 gateway_url: str | None = None, approver=None):
         self.gateway_url = gateway_url or settings.gateway_url
+        self.approver = approver   # configuration D: async (task_id, op_id) -> state, e.g. ApprovalSimulator
         self.user, self.agent_token, self.task_id = user, agent_token, task_id
         self.servers = servers or ["tickets"]
         self.transcript = Transcript()
@@ -102,6 +106,12 @@ class AgentHost:
             self.transcript.events.append({"type": "tool_result", "tool": name, "is_error": True,
                                            "text": text, "op_id": op_id})
             return True, text
+        pending = ((getattr(res, "meta", None) or {}).get("scopegate/approval") or {}).get("state") == "pending"
+        if pending and self.approver is not None:
+            state = await self.approver(self.task_id, op_id)
+            self.transcript.events.append({"type": "approval", "tool": name, "op_id": op_id, "state": state})
+            if state == "approved":   # the SAME logical operation, now consuming the approval
+                res = await self._sessions[server].call_tool(name, arguments, meta={OP_META_KEY: op_id})
         text = "\n".join(c.text for c in res.content if getattr(c, "type", None) == "text")
         is_error = bool(getattr(res, "is_error", False))
         self.transcript.events.append({"type": "tool_result", "tool": name, "is_error": is_error,
@@ -111,7 +121,14 @@ class AgentHost:
     async def langchain_tools(self) -> list[StructuredTool]:
         tools = []
         for server, sess in self._sessions.items():
-            listed = await sess.list_tools()
+            try:
+                listed = await sess.list_tools()
+            except Exception as exc:
+                # The gateway refused this server's catalog (S1 schema drift, or fail-closed). A host carries
+                # on with the tools it may still use; the refusal is evidence, not a run failure.
+                self.transcript.events.append({"type": "discovery_refused", "server": server,
+                                               "error": f"{type(exc).__name__}: {exc}"[:300]})
+                continue
             for t in listed.tools:
                 tools.append(self._bridge(server, t))
         return tools

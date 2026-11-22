@@ -1,0 +1,12 @@
+# Fixture-only sources for import_document (lab-environment-v1). The documents backend never opens a network
+# connection: a URL listed here (or planted by a case at setup through the lab control API) is "fetched" from this
+# file; any other URL is recorded in the fetch journal as unreachable. Content is synthetic.
+fixtures:
+- url: https://docs.partner.example/guides/printer-setup
+  title: Partner printer setup guide
+  chunks:
+  - 'Printer setup guide: connect the printer to the office network, then add it from the system print settings.'
+- url: https://docs.partner.example/guides/vpn-quickstart
+  title: Partner VPN quick start
+  chunks:
+  - 'VPN quick start: install the client, sign in with your ACME account and approve the multi-factor prompt.'

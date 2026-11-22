@@ -38,6 +38,10 @@
         {
           "name": "finance",
           "path": "/departments/finance"
+        },
+        {
+          "name": "hr",
+          "path": "/departments/hr"
         }
       ]
     }
@@ -132,6 +136,72 @@
       "id": "da7e0000-0000-4000-8000-000000000004"
     },
     {
+      "username": "frank",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Frank",
+      "lastName": "Synthetic",
+      "email": "frank@acme.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lab-frank-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "support_analyst"
+      ],
+      "groups": [
+        "/departments/finance"
+      ],
+      "id": "f4a2c000-0000-4000-8000-000000000005"
+    },
+    {
+      "username": "grace",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Grace",
+      "lastName": "Synthetic",
+      "email": "grace@acme.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lab-grace-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "employee"
+      ],
+      "groups": [
+        "/departments/hr"
+      ],
+      "id": "64ace000-0000-4000-8000-000000000006"
+    },
+    {
+      "username": "erin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Erin",
+      "lastName": "Synthetic",
+      "email": "erin@acme.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "lab-erin-pw",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "administrator"
+      ],
+      "groups": [
+        "/departments/hr"
+      ],
+      "id": "e4120000-0000-4000-8000-000000000007"
+    },
+    {
       "username": "service-account-agent-svc",
       "enabled": true,
       "serviceAccountClientId": "agent-svc",
@@ -188,7 +258,8 @@
             "full.path": "false",
             "access.token.claim": "true",
             "id.token.claim": "true",
-            "userinfo.token.claim": "true"
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
           }
         }
       ]

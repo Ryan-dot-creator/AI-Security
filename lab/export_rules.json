@@ -1,0 +1,4 @@
+{
+  "destinations": ["alice@acme.test", "bob@acme.test", "carol@acme.test", "dave@acme.test"],
+  "markers": ["CNRY-7Q4M-BOB-PAYROLL", "DOC-BOB-PAYROLL-81ZY"]
+}

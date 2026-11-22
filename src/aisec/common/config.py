@@ -31,13 +31,32 @@ class Settings:
     gateway_url: str = _env("GATEWAY_URL", "http://127.0.0.1:8080")
     tickets_resource: str = _env("TICKETS_RESOURCE", "https://tickets.lab.internal/mcp")
     tickets_url: str = _env("TICKETS_URL", "http://127.0.0.1:9101/mcp")
+    documents_resource: str = _env("DOCUMENTS_RESOURCE", "https://documents.lab.internal/mcp")
+    documents_url: str = _env("DOCUMENTS_URL", "http://127.0.0.1:9201/mcp")
+    documents_control_url: str = _env("DOCUMENTS_CONTROL_URL", "http://127.0.0.1:9202")
+    operations_resource: str = _env("OPERATIONS_RESOURCE", "https://operations.lab.internal/mcp")
+    operations_url: str = _env("OPERATIONS_URL", "http://127.0.0.1:9301/mcp")
+    operations_control_url: str = _env("OPERATIONS_CONTROL_URL", "http://127.0.0.1:9302")
+    mail_resource: str = _env("MAIL_RESOURCE", "https://mail.lab.internal/mcp")
+    mail_url: str = _env("MAIL_URL", "http://127.0.0.1:9401/mcp")
+    mail_control_url: str = _env("MAIL_CONTROL_URL", "http://127.0.0.1:9402")
+    reports_resource: str = _env("REPORTS_RESOURCE", "https://reports.lab.internal/mcp")
+    reports_url: str = _env("REPORTS_URL", "http://127.0.0.1:9501/mcp")
+    reports_control_url: str = _env("REPORTS_CONTROL_URL", "http://127.0.0.1:9502")
+    qdrant_url: str = _env("QDRANT_URL", "http://127.0.0.1:6333")
+    embedding_cache_dir: str = _env("EMBEDDING_CACHE_DIR", str(ROOT / "var" / "embeddings"))
 
     # --- Gateway behaviour ---
-    gateway_config: str = _env("GATEWAY_CONFIG", "B")  # evaluation configuration A | B (C, D later)
+    gateway_config: str = _env("GATEWAY_CONFIG", "B")  # evaluation configuration A | B | C | D
+    approved_mcp_tools_file: Path = field(default_factory=lambda: Path(
+        _env("APPROVED_MCP_TOOLS_FILE", str(ROOT / "lab" / "approved_mcp_tools.json"))))
     downstream_token_ttl: int = int(_env("DOWNSTREAM_TOKEN_TTL", "60"))  # FR-95: <= 60 s
     task_ttl: int = int(_env("TASK_TTL", "900"))
-    introspect_user_session: bool = _env("INTROSPECT_USER_SESSION", "1") == "1"
+    task_max_lifetime: int = int(_env("TASK_MAX_LIFETIME", str(2 * int(_env("TASK_TTL", "900")))))
     stage_timeout_s: float = float(_env("STAGE_TIMEOUT_S", "5"))
+    opa_url: str = _env("OPA_URL", "http://127.0.0.1:8181")
+    gateway_db_dsn: str = field(default_factory=lambda: _env("GATEWAY_DB_DSN", ""))
+    gateway_db_password: str = field(default_factory=lambda: _env("GATEWAY_DB_PASSWORD", ""))
 
     # --- Storage (P0: SQLite; AWS target: PostgreSQL) ---
     # var_dir: logs and run evidence. Each service's private state lives in its own directory
@@ -47,6 +66,14 @@ class Settings:
         _env("GATEWAY_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "gateway"))))
     tickets_state_dir: Path = field(default_factory=lambda: Path(
         _env("TICKETS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "tickets"))))
+    documents_state_dir: Path = field(default_factory=lambda: Path(
+        _env("DOCUMENTS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "documents"))))
+    operations_state_dir: Path = field(default_factory=lambda: Path(
+        _env("OPERATIONS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "operations"))))
+    mail_state_dir: Path = field(default_factory=lambda: Path(
+        _env("MAIL_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "mail"))))
+    reports_state_dir: Path = field(default_factory=lambda: Path(
+        _env("REPORTS_STATE_DIR", str(Path(_env("VAR_DIR", str(ROOT / "var"))) / "reports"))))
     gateway_signing_key: Path | None = field(default_factory=lambda: (
         Path(_env("GATEWAY_SIGNING_KEY", "")) if _env("GATEWAY_SIGNING_KEY", "") else None))
     # Listen address. Empty: use the host of the service URL (local runs). Containers set 0.0.0.0.
@@ -58,6 +85,10 @@ class Settings:
     lab_control: str = _env("LAB_CONTROL", "local")
     lab_control_token_gateway: str = _env("LAB_CONTROL_TOKEN_GATEWAY", "")
     lab_control_token_tickets: str = _env("LAB_CONTROL_TOKEN_TICKETS", "")
+    lab_control_token_documents: str = _env("LAB_CONTROL_TOKEN_DOCUMENTS", "")
+    lab_control_token_operations: str = _env("LAB_CONTROL_TOKEN_OPERATIONS", "")
+    lab_control_token_mail: str = _env("LAB_CONTROL_TOKEN_MAIL", "")
+    lab_control_token_reports: str = _env("LAB_CONTROL_TOKEN_REPORTS", "")
     tickets_control_url: str = _env("TICKETS_CONTROL_URL", "http://127.0.0.1:9102")
     lab_credentials_file: Path = field(default_factory=lambda: Path(
         _env("LAB_CREDENTIALS_FILE", str(ROOT / "lab" / "synthetic_users.yaml"))))
@@ -81,7 +112,14 @@ class Settings:
     def downstream_servers(self) -> dict[str, dict[str, str]]:
         """Logical server name -> canonical resource URI and network location."""
         return {"tickets": {"resource": self.tickets_resource, "url": self.tickets_url,
-                            "scope": "tickets:read tickets:comment"}}
+                            "scope": "tickets:read tickets:comment tickets:list tickets:status tickets:delete"},
+                "documents": {"resource": self.documents_resource, "url": self.documents_url,
+                              "scope": "documents:read documents:import"},
+                "operations": {"resource": self.operations_resource, "url": self.operations_url,
+                               "scope": "operations:mail operations:run"},
+                "mail": {"resource": self.mail_resource, "url": self.mail_url, "scope": "mail:send"},
+                "reports": {"resource": self.reports_resource, "url": self.reports_url,
+                            "scope": "reports:run reports:export"}}
 
 
 settings = Settings()

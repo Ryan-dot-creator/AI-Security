@@ -34,12 +34,25 @@ def require_keycloak() -> None:
 
 
 @pytest.fixture(scope="module")
-def require_lab():
+def require_opa():
+    try:
+        if httpx.get(f"{settings.opa_url.rstrip('/')}/health", timeout=2).status_code == 200:
+            return
+    except httpx.HTTPError:
+        pass
+    msg = "OPA not running — start it with infra/scripts/opa-local.sh"
+    if os.environ.get("AISEC_REQUIRE_LAB") == "1":
+        pytest.fail(msg + " (AISEC_REQUIRE_LAB=1: required checks may not be skipped)", pytrace=False)
+    pytest.skip(msg)
+
+
+@pytest.fixture(scope="module")
+def require_lab(require_opa):
     require_keycloak()
 
 
 @pytest.fixture(scope="module")
-def lab():
+def lab(require_opa):
     require_keycloak()
     tickets_store.reset()
     gateway_store.reset()

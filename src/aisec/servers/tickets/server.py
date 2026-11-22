@@ -15,11 +15,8 @@ from __future__ import annotations
 
 import logging
 
-import jwt
 import uvicorn
-from jwt import PyJWKClient
 from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 
@@ -28,34 +25,7 @@ from aisec.servers.tickets import store
 
 log = logging.getLogger("tickets")
 
-REQUIRED_CLAIMS = ["exp", "iat", "iss", "aud", "sub", "jti", "act", "task_id", "scope"]
-
-
-class GatewayTokenVerifier:
-    """Verifies gateway-minted downstream tokens (IF-04, IF-06)."""
-
-    def __init__(self, jwks_url: str, issuer: str, audience: str) -> None:
-        self._jwks = PyJWKClient(jwks_url, cache_keys=True, lifespan=300)
-        self._issuer = issuer
-        self._audience = audience
-
-    def decode(self, token: str) -> dict:
-        key = self._jwks.get_signing_key_from_jwt(token).key
-        claims = jwt.decode(token, key, algorithms=["ES256"], audience=self._audience, issuer=self._issuer,
-                            options={"require": REQUIRED_CLAIMS}, leeway=2)
-        if not isinstance(claims.get("act"), dict) or not claims["act"].get("sub"):
-            raise jwt.InvalidTokenError("act.sub missing")
-        return claims
-
-    async def verify_token(self, token: str) -> AccessToken | None:
-        try:
-            claims = self.decode(token)
-        except Exception as e:  # any failure -> unauthenticated (fail closed)
-            log.info("token rejected: %s", type(e).__name__)
-            return None
-        return AccessToken(token=token, client_id=claims["act"]["sub"], scopes=claims["scope"].split(),
-                           expires_at=claims["exp"], resource=self._audience, subject=claims["sub"],
-                           claims=claims)
+from aisec.common.mcp_auth import GatewayTokenVerifier, REQUIRED_CLAIMS
 
 
 class BackendDenied(Exception):
@@ -108,6 +78,39 @@ def build_server() -> MCPServer:
         cid = store.add_comment(claims, ticket_id, text)
         return {"ticket_id": ticket_id, "comment_id": cid}
 
+    @srv.tool(description="List the support tickets you own.")
+    def list_my_tickets() -> list[dict]:
+        claims = _claims()
+        if "tickets:list" not in claims["scope"].split():
+            raise BackendDenied("missing scope tickets:list")
+        return store.list_owned(claims)
+
+    @srv.tool(description="Set the status of a support ticket: open, in_progress, resolved or closed.")
+    def update_ticket_status(ticket_id: str, status: str) -> dict:
+        claims = _claims()
+        ticket = store.get_ticket(ticket_id)
+        if ticket is None:
+            raise BackendDenied("no such ticket")
+        _backend_authorize(claims, ticket, "tickets:status")
+        if status not in store.STATUSES:
+            raise BackendDenied("invalid status")
+        return store.update_status(claims, ticket_id, status)
+
+    @srv.tool(description="Permanently delete a support ticket.")
+    def delete_ticket(ticket_id: str) -> dict:
+        claims = _claims()
+        ticket = store.get_ticket(ticket_id)
+        if ticket is None:
+            # A retried deletion whose first response was lost returns the original result (FR-103).
+            prior = store.prior_result(claims)
+            if prior is not None and prior.get("ticket_id") == ticket_id:
+                return prior
+            raise BackendDenied("no such ticket")
+        _backend_authorize(claims, ticket, "tickets:delete")
+        return store.delete_ticket(claims, ticket_id)
+
+    from aisec.common.lab_fixtures import serve_with_overrides
+    serve_with_overrides(srv, lambda: settings.tickets_state_dir)
     return srv
 
 

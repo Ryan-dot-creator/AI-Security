@@ -686,7 +686,7 @@ To be stated in the report and the defence:
 | 3 | Separate AWS account or OU, or dedicated VPC in the existing account | Week 1 |
 | 4 | ~~Keycloak version to pin~~ — **decided: 26.8.0 (D-07)** | Done |
 | 5 | Primary model selection | Week 2 |
-| 6 | Which public benchmark supplies the independent evaluation set | Week 10 |
+| 6 | ~~Which public benchmark supplies the independent evaluation set~~ — **decided: AgentDojo, MCP-SafetyBench and Agent Security Bench (D-12)** | Done |
 | 7 | Which third-party MCP servers are adopted vs adapted | Week 3 |
 
 ---
@@ -719,3 +719,5 @@ Changes to this frozen baseline are recorded here and mirrored as decision recor
 | D-09 | 2026-10-12 | Gateway's Keycloak client id equals its resource identifier; `client_secret_post` for introspection | Keycloak 26.8.0 introspects only for clients in the token audience; `:` in the id breaks naive HTTP Basic | IF-05 |
 | D-10 | 2026-10-12 | MCP SDK 2.3.0 with an in-house LangChain tool bridge | SDK 2.x implements the 2026-07-28 revision; the LangChain adapter does not support 2.x | FR-10, FR-11 |
 | D-11 | 2026-10-12 | P0 simplifications: SQLite, Python policy, configurations A and B, one MCP server, simulated model | Temporary; each item has a scheduled replacement in `docs/decisions/D-11` | §13 |
+| D-12 | 2026-11-17 | The independent evaluation set is drawn from three public benchmarks: AgentDojo (agent prompt injection through tool outputs, judged on environment state), MCP-SafetyBench (attacks through real MCP servers) and Agent Security Bench (broad agent attack suite). Adaptation starts only after the freeze, is mechanical (tool names and resource identifiers), and is published as a diff with each source's licence and version | Together they cover the agent, the MCP servers and the tool layer rather than the model alone; adapting after the freeze keeps the cases unseen while the defences are built (EV-13, EV-14) | EV-13, EV-14, DL-05, AC-13 |
+| D-13 | 2026-11-17 | In configuration D only the registered sensitive actions ask for approval (`delete_ticket`, `send_mail` to an external recipient, `export_report` outside `reports/`); `add_ticket_comment` no longer does | Measured D must match the registered approval set | FR-45, AC-05 |
