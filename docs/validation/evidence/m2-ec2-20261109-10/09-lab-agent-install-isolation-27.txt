@@ -1,0 +1,104 @@
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ $DC up -d --build --wait
+[+] Building 52.8s (13/13) FINISHED                                                                                                                                                     
+ => [internal] load local bake definitions                                                                                                                                         0.0s
+ => => reading from stdin 737B                                                                                                                                                     0.0s
+ => [internal] load build definition from Dockerfile                                                                                                                               0.0s
+ => => transferring dockerfile: 1.78kB                                                                                                                                             0.0s
+ => [internal] load metadata for docker.io/library/python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962                                        0.3s
+ => [internal] load .dockerignore                                                                                                                                                  0.0s
+ => => transferring context: 406B                                                                                                                                                  0.0s
+ => [stage-0 1/6] FROM docker.io/library/python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962                                                  0.1s
+ => => resolve docker.io/library/python:3.13-slim@sha256:d98cc29d3266e535dd9da1099688d9cb3ca4753813571e071763d17725460962                                                          0.1s
+ => [internal] load build context                                                                                                                                                  0.1s
+ => => transferring context: 92.54kB                                                                                                                                               0.0s
+ => CACHED [stage-0 2/6] WORKDIR /app                                                                                                                                              0.0s
+ => CACHED [stage-0 3/6] COPY pyproject.toml ./                                                                                                                                    0.0s
+ => [stage-0 4/6] COPY src ./src                                                                                                                                                   0.1s
+ => [stage-0 5/6] COPY lab ./lab                                                                                                                                                   0.1s
+ => [stage-0 6/6] RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca     if [ -s /run/secrets/build_ca ]; then export PIP_CERT=/run/secrets/build_ca; fi  && pip i  40.1s
+ => exporting to image                                                                                                                                                            11.4s 
+ => => exporting layers                                                                                                                                                            8.4s 
+ => => exporting manifest sha256:291745248162177ac28ee8c930a81546d9453e270f9405a90564b35eb019b0db                                                                                  0.0s 
+ => => exporting config sha256:e4c88f563026fe7e1a2712853bb2eb9f8bbf711a809523e4a86c0225b41b93a6                                                                                    0.0s 
+ => => exporting attestation manifest sha256:cd7e7ed9ca50a3f1f90af8dad7c2f463cb1b78b31d4e1a2859a69221d34ecce6                                                                      0.0s 
+ => => exporting manifest list sha256:d524dd422e18452ddc25b428faa270cd515e033f46a95c96000c0ec8fdf70193                                                                             0.0s 
+ => => naming to docker.io/library/aisec-lab:dev                                                                                                                                   0.0s
+ => => unpacking to docker.io/library/aisec-lab:dev                                                                                                                                2.8s
+ => resolving provenance for metadata file                                                                                                                                         0.0s
+[+] up 9/9
+ ✔ Image aisec-lab:dev                   Built                                                                                                                                     53.0s
+ ✔ Container aisec-lab-dashboard-1       Healthy                                                                                                                                   33.6s
+ ✔ Container aisec-lab-tickets-1         Healthy                                                                                                                                   33.6s
+ ✔ Container aisec-lab-tickets-control-1 Healthy                                                                                                                                   32.8s
+ ✔ Container aisec-lab-gateway-a-1       Healthy                                                                                                                                   32.8s
+ ✔ Container aisec-lab-gateway-b-1       Healthy                                                                                                                                   37.1s
+ ✔ Container aisec-lab-gateway-c-1       Healthy                                                                                                                                   37.6s
+ ✔ Container aisec-lab-keycloak-1        Healthy                                                                                                                                   31.3s
+ ✔ Container aisec-lab-ollama-1          Healthy                                                                                                                                   31.3s
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ sudo ./lab_agent.py --install 
+Created symlink /etc/systemd/system/multi-user.target.wants/aisec-lab-agent.service → /etc/systemd/system/aisec-lab-agent.service.
+installed: systemctl status aisec-lab-agent   ·   journalctl -u aisec-lab-agent -f
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ 
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ 
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ 
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ 
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ systemctl status aisec-lab-agent --no-pager | head -5
+● aisec-lab-agent.service - AI agent security lab: status publisher and job runner for the dashboard
+     Loaded: loaded (/etc/systemd/system/aisec-lab-agent.service; enabled; preset: enabled)
+     Active: active (running) since Tue 2026-11-10 01:09:40 UTC; 2min 37s ago
+    Process: 15395 ExecStartPre=/usr/bin/docker compose --env-file lab.env up -d --wait (code=exited, status=0/SUCCESS)
+   Main PID: 15481 (python3)
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ ls -l .lab-status/
+total 4
+-rw-r--r-- 1 ubuntu ubuntu 3535 Nov 10 01:12 status.json
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ ./verify_isolation.sh --save
+[+] run 1/1
+ ✔ Container aisec-lab-runner-run-b4b404c772a4 Created                      0.1s
+[+] run 1/1
+ ✔ Container aisec-lab-runner-run-d9ab68432e4a Created                      0.1s
+[+] run 1/1
+ ✔ Container aisec-lab-runner-run-e7d39f03f9cd Created                      0.1s
+== identities
+tickets: uid=10002(aisec-tickets) gid=10100(tickets-readers) groups=10100(tickets-readers)
+gateway: uid=10001(aisec-gateway) gid=10001(aisec-gateway) groups=10001(aisec-gateway),10100(tickets-readers)
+runner:  uid=10003(aisec-runner) gid=10003(aisec-runner) groups=10003(aisec-runner)
+PASS  tickets, gateway and runner run as different users
+== ticket server cannot see gateway credentials or state (M1-02)
+PASS  tickets env has no gateway variables
+PASS  gateway state volume not mounted in tickets
+PASS  no signing key or gateway DB on tickets filesystem
+PASS  gateway secret value absent from tickets filesystem
+== runner (agent host + attacker + oracle) holds no gateway or backend secrets
+PASS  runner env has no gateway client secret
+PASS  no state volume mounted in runner
+PASS  gateway secret value absent from runner filesystem
+== gateway holds its own state, reads backend attributes read-only
+PASS  signing key mode 600, owned by gateway uid
+PASS  gateway cannot write backend data
+== network positions (SR-01, SR-02b)
+PASS  runner cannot resolve the MCP server
+PASS  runner cannot connect to the MCP server by IP (172.18.0.2:9101)
+PASS  ticket control service does not serve MCP
+PASS  runner reaches gateways A, B and C
+PASS  control: gateway CAN connect to the MCP server by IP (probe works)
+PASS  control: gateway CAN reach Keycloak (probe works)
+PASS  tickets cannot reach Keycloak (backend is internal)
+PASS  tickets has no internet egress
+== results dashboard holds nothing and reaches nothing
+PASS  dashboard env has no credentials or lab tokens
+PASS  dashboard mounts run evidence read-only
+PASS  dashboard refuses requests without a login
+PASS  dashboard cannot reach gateways, Keycloak or the ticket server
+== lab control endpoints require their own token
+PASS  gateway /lab/reset rejects no token
+PASS  gateway /lab/reset rejects the tickets token
+PASS  tickets /lab/releases rejects no token
+== public-key validation and attribute reads still work
+PASS  ticket server fetches gateway JWKS; kid matches the gateway key
+PASS  gateway reads ticket attributes right after a backend reset
+
+passed=27 failed=0
+[+] run 1/1
+ ✔ Container aisec-lab-runner-run-216defa289b0 Created                                                                                                                              0.1s
+saved 27 passed, 0 failed -> /var/lib/aisec/runner/isolation/20261110T011254.json
+ubuntu@ip-172-31-44-132:~/AI-Security/infra/compose$ 
