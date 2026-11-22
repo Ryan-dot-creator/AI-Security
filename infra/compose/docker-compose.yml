@@ -439,6 +439,10 @@ services:
       LAB_CREDENTIALS_FILE: /run/lab/synthetic_users.yaml
       VAR_DIR: /var/lib/aisec/runner
       MODEL_KIND: ${MODEL_KIND:-simulated-injectable}
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-}      # the real model (M8): the private GPU worker's Ollama endpoint
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_TEMPERATURE: ${MODEL_TEMPERATURE:-0}
     volumes:
       - ../../lab/synthetic_users.yaml:/run/lab/synthetic_users.yaml:ro
       - runner-data:/var/lib/aisec/runner

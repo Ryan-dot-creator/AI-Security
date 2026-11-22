@@ -106,3 +106,14 @@ def test_only_the_demo_profile_publishes_a_port_and_only_on_loopback_by_default(
     assert portal["read_only"] is True and portal["cap_drop"] == ["ALL"]
     assert set(portal["networks"]) == {"front", "control"}        # the runner's reach, nothing more
     assert not any("state" in str(v) for v in portal.get("volumes", []))
+
+
+def test_the_runner_and_the_portal_can_reach_the_real_model():
+    """M8 runs in the runner: without the model's address it could only use the scripted stand-in."""
+    compose = yaml.safe_load((ROOT / "infra/compose/docker-compose.yml").read_text())
+    for service in ("runner", "portal"):
+        env = compose["services"][service]["environment"]
+        for key in ("MODEL_KIND", "MODEL_BASE_URL", "MODEL_NAME", "MODEL_API_KEY"):
+            assert key in env, (service, key)
+    assert compose["services"]["runner"]["environment"]["MODEL_KIND"] == "${MODEL_KIND:-simulated-injectable}"
+    assert "front" in compose["services"]["runner"]["networks"]         # the only network with egress
