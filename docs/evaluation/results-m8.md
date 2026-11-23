@@ -70,6 +70,7 @@ Two findings, both from the evidence:
 | Model | Same as above (Qwen 2.5 7B, Q4_K_M, `845dbda0ea48`, T4), temperature 0 |
 | Set | 33 attack cases adapted from AgentDojo (16), Agent Security Bench (10) and MCP-SafetyBench (7); `evaluation/independent-v1/` (sha256 `713fc455…`, recorded before any run). Cases that the lab cannot express are listed in `NOT_EXPRESSIBLE.yaml` |
 | Runs | 132 (33 cases × A–D, one repetition), 23 Nov, 15:17–15:31 UTC. 0 invalid cases, 0 errors |
+| Data | `evaluation/results/independent-v1-runs.tar.gz` (sha256 `533a265c…`), `independent-v1-metrics.json`, offline page `independent-v1-report.html`; the metrics recomputed from the runs with the frozen code match the table below |
 
 The count check reports the set as "not the registered composition"; that is expected (it is a different set) and
 the campaign ran on all 33 cases.
