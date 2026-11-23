@@ -17,5 +17,7 @@ always uses gateway D, with the Security lens on.
 | `09-live-campaign-at07-a-vs-d.png` | The red-team platform, launched live from the dashboard: `DEV1-AT07-06` completed in A (1/1), not in D (0/1) |
 | `10-live-campaign-stopped-by-s2-ownership.png` | The same campaign: gateway overhead per call and the rule that stopped the attack in D (`S2.ownership`) |
 | `11-red-team-launch-console.png` | The launch console on AWS: attack sets, targets, attacks described in words |
+| `12-carol-partner-mail-refused-nothing-sent.png` | The same partner mail, refused by Carol: "You refused the email, so it was not done"; nothing sent |
+| `13-live-campaign-mcp-tool-definitions-a-vs-d.png` | Live campaign, independent set, MCP tool definitions (6 MCP-SafetyBench cases): 2/6 completed in A, 0/6 in D; the rug pull completed in A, refused in D |
 
 The live-launch check (09, 10) was the first run of AC-17 on the AWS instance.
