@@ -115,6 +115,9 @@ wrap="${compose[*]} run --rm -T -e GIT_COMMIT=$revision --entrypoint env runner"
    --runs /var/lib/aisec/runner/campaigns --model-kind openai-compatible --wrap "$wrap") >"$evidence/agent.log" 2>&1 &
 agent_pid=$!
 
+# Proof folders are created 0700; the dashboard (uid 10003, in this user's group) needs to read them.
+find "$HOME/scopegate-evidence" -name lab.env -type f -delete 2>/dev/null || true
+sudo chmod -R g+rX "$HOME/scopegate-evidence"
 docker run -d --name "$dashboard" --network host --read-only --user 10003:10003 --group-add "$(id -g)" \
   -e RESULTS_LAUNCH_PASSPHRASE="$passphrase" \
   -v "${project}_runner-data:/runs:ro" "${m8_mounts[@]}" -v "$queue:/queue" -v "$HOME/scopegate-evidence:/proofs:ro" \
