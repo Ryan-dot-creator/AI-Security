@@ -16,7 +16,7 @@ import secrets
 import time
 from pathlib import Path
 
-CASE_ID = re.compile(r"^[A-Z0-9][A-Z0-9-]{2,40}$")
+CASE_ID = re.compile(r"^[A-Z0-9][A-Za-z0-9-]{2,40}$")   # variants end in -v1, -v2
 JOB_ID = re.compile(r"^[a-f0-9]{16}$")
 CONFIGS = ("A", "B", "C", "D")
 

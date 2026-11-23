@@ -49,6 +49,13 @@ them, and can be repeated. The dashboard has no sign-in, so it refuses to listen
 
 ## Launch a campaign live (AC-17)
 
+The launch view is the red-team platform's control panel. Choose an attack set (DEV1, and any opened set the agent
+was given with `--suite NAME=DIR`, such as the independent set or the already-measured pre-registered set), then what
+to attack: one button per part of the system (`aisec/results/layers.py`: the AI agent, MCP tool definitions, rights
+and task scope, data leaving the company, the gateway's own mechanisms, the MCP servers), a whole family, or single
+cases, each described in words. Live runs always go into their own `live-*` campaign and are never pooled with
+measured results. The overview groups every attack run by the same targets.
+
 The **Launch a campaign** view runs DEV1 cases now, in the configurations chosen, and shows progress until the
 results open. The dashboard itself never gets lab access: it only writes a request into a queue folder. The **lab
 agent** runs where the lab is, publishes what may be launched, checks each request again, runs one campaign at a

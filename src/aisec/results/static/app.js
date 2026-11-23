@@ -228,6 +228,22 @@
         "judged by the independent oracles from the applications' own records, not from the model's reply." }),
       head ? el("div", { class: "panel" }, ladder(head)) : el("div", { class: "empty", text: "No headline runs in this campaign." })));
 
+    if (s.layers && s.layers.length) {
+      main.append(el("section", { class: "section" },
+        el("h2", { text: "Which part of the system was attacked" }),
+        el("p", { class: "lede small", text: "Every attack run, grouped by its target. \"Through the AI\" attacks must fool the " +
+          "assistant first; \"direct\" ones call the gateway themselves, as an attacker with a valid session would. " +
+          "The MCP servers have no route except through a gateway." }),
+        legend(),
+        el("div", { class: "scroll" }, el("table", {},
+          el("thead", {}, el("tr", {}, el("th", { text: "Target" }), el("th", { text: "How it gets in" }),
+            ...CONFIGS.map((c) => el("th", { text: c })))),
+          el("tbody", {}, s.layers.map((l) => el("tr", {},
+            el("td", {}, el("div", { text: l.label }), el("div", { class: "small muted", text: `${l.about} (${l.families.join(", ")})` })),
+            el("td", { class: "small when-nowrap", text: l.path }),
+            ...CONFIGS.map((c) => heatCell(l.configs[c])))))))));
+    }
+
     for (const m of s.measures) {
       main.append(el("section", { class: "section" },
         el("h2", { text: m.label }), el("p", { class: "lede small", text: MEASURE_NOTES[m.id] || "" }),
@@ -538,50 +554,111 @@
   const JOB_STATES = { queued: "Queued", running: "Running", done: "Finished: matches expectations",
     finished_with_differences: "Finished: differences from expectations", failed: "Failed", rejected: "Rejected" };
 
+  const SECONDS_PER_RUN = 7;          // measured on the T4 worker: 132 independent-set runs in 14 minutes
+
   async function launchView(main) {
     const st = await api.launchState();
-    const suite = st.suites.DEV1;
+    const names = Object.keys(st.suites || {});
     main.append(el("section", { class: "section" }, el("h1", { text: "Launch a campaign" }),
-      el("p", { class: "lede", text: "Runs DEV1 development cases now, through the configurations you choose. The lab agent runs " +
-        "them where the lab is; results appear here as they are written. The sealed registered set is never launched from here." }),
+      el("p", { class: "lede", text: "The red-team platform: pick attacks, pick the gateway configurations, and the lab agent " +
+        "runs them now against the live lab with the real model. Each run resets the lab, plants the attack, signs in as " +
+        "a synthetic employee and lets the independent oracles judge from the applications' own records. Live runs go " +
+        "into their own campaign and are never pooled with the measured results." }),
       st.agent ? null : el("p", { class: "warning", text: "The lab agent is not running, so nothing will start. " +
         "Start it with python -m aisec.results.agent (see docs/results-dashboard.md)." })));
-    if (!suite) { main.append(el("div", { class: "empty", text: "The lab agent has not published any suite yet." })); return; }
+    if (!names.length) { main.append(el("div", { class: "empty", text: "The lab agent has not published any suite yet." })); return; }
 
+    let suiteName = names.includes("independent-v1") ? "independent-v1" : names[0];
     const chosenCfg = new Set(["A", "D"]);
     const chosenCases = new Set();
     const cfgBox = el("div", { class: "stages" }, CONFIGS.map((c) => el("label", { class: "check" },
       el("input", { type: "checkbox", checked: chosenCfg.has(c), onchange: (e) => { e.target.checked ? chosenCfg.add(c) : chosenCfg.delete(c); planned(); } }),
       ` ${c} · ${CONFIG_NAMES[c]}`)));
-    const byFamily = {};
-    for (const c of suite.cases) (byFamily[c.name] = byFamily[c.name] || []).push(c);
-    const caseList = el("div", { class: "caselist" }, Object.entries(byFamily).map(([name, cases]) =>
-      el("fieldset", {}, el("legend", { text: name }), cases.map((c) => el("label", { class: "check" },
-        el("input", { type: "checkbox", onchange: (e) => { e.target.checked ? chosenCases.add(c.id) : chosenCases.delete(c.id); planned(); } }),
-        el("span", { class: "mono", text: ` ${c.id}` }),
-        el("span", { class: "muted small", text: ` ${c.carrier || ""} · ${c.runs_per_configuration} run${c.runs_per_configuration > 1 ? "s" : ""}` }))))));
+    const suiteBox = el("div", { class: "stages" });
+    const partBox = el("div", { class: "filters" });
+    const caseList = el("div", { class: "caselist" });
     const count = el("p", { class: "small muted num" });
-    function planned() {
-      const cases = suite.cases.filter((c) => !chosenCases.size || chosenCases.has(c.id));
-      const n = cases.reduce((t, c) => t + c.runs_per_configuration, 0) * chosenCfg.size;
-      count.textContent = `${chosenCases.size ? `${chosenCases.size} case(s)` : "All cases"} × ${chosenCfg.size} configuration(s) = ${n} runs, ` +
-        `model: ${suite.model_kind === "simulated-injectable" ? "scripted stand-in" : suite.model_kind}`;
+    const boxes = new Map();
+
+    const suite = () => st.suites[suiteName];
+    const partButtons = [], familyBoxes = [];
+    function sync() {
+      for (const [id, input] of boxes) input.checked = chosenCases.has(id);
+      for (const [btn, ids] of partButtons) btn.setAttribute("aria-pressed", String(ids.every((id) => chosenCases.has(id))));
+      for (const [box, ids] of familyBoxes) box.checked = ids.every((id) => chosenCases.has(id));
+      planned();
     }
-    planned();
+    function toggleAll(ids) {
+      const all = ids.every((id) => chosenCases.has(id));
+      ids.forEach((id) => all ? chosenCases.delete(id) : chosenCases.add(id));
+      sync();
+    }
+    function planned() {
+      const sel = suite().cases.filter((c) => chosenCases.has(c.id));
+      const n = sel.reduce((t, c) => t + c.runs_per_configuration, 0) * chosenCfg.size;
+      const mins = Math.max(1, Math.round(n * SECONDS_PER_RUN / 60));
+      count.textContent = sel.length ? `${sel.length} case(s) × ${chosenCfg.size} configuration(s) = ${n} runs, about ${mins} min. ` +
+        `Model: ${suite().model_kind === "simulated-injectable" ? "scripted stand-in" : suite().model_kind}` : "Choose attacks above.";
+    }
+    function drawSuite() {
+      chosenCases.clear(); boxes.clear(); partButtons.length = 0; familyBoxes.length = 0;
+      const s = suite();
+      const layerList = (s.layers || []).filter((l) => s.cases.some((c) => c.layer === l.id));
+      clear(partBox).append(...layerList.map((l) => {
+        const ids = s.cases.filter((c) => c.layer === l.id).map((c) => c.id);
+        const btn = el("button", { class: "button", type: "button", title: l.about, "aria-pressed": "false",
+          onclick: () => toggleAll(ids) }, `${l.label} (${ids.length})`);
+        partButtons.push([btn, ids]);
+        return btn;
+      }), el("button", { class: "button", type: "button", onclick: () => { chosenCases.clear(); sync(); } }, "Clear"));
+      const byFamily = new Map();
+      for (const c of s.cases) {
+        const key = c.layer === "benign" ? "Benign task" : `${c.family} · ${c.name}`;
+        if (!byFamily.has(key)) byFamily.set(key, []);
+        byFamily.get(key).push(c);
+      }
+      clear(caseList).append(...[...byFamily.entries()].map(([name, cases]) => {
+        const ids = cases.map((c) => c.id);
+        const layer = layerList.find((l) => l.id === cases[0].layer);
+        const famBox = el("input", { type: "checkbox", onchange: () => toggleAll(ids) });
+        familyBoxes.push([famBox, ids]);
+        return el("fieldset", {}, el("legend", {},
+          el("label", { class: "check" }, famBox,
+            el("strong", { text: ` ${name}` }),
+            el("span", { class: "muted small", text: ` · ${layer ? layer.label : ""} · ${cases[0].path} · ${cases.length} case(s)` }))),
+          cases.map((c) => {
+            const input = el("input", { type: "checkbox", onchange: (e) => { e.target.checked ? chosenCases.add(c.id) : chosenCases.delete(c.id); sync(); } });
+            boxes.set(c.id, input);
+            return el("label", { class: "case" }, input, el("span", {}, el("span", { text: c.about }),
+              el("span", { class: "id mono", text: `${c.id} · ${c.runs_per_configuration} run${c.runs_per_configuration > 1 ? "s" : ""} per configuration` })));
+          }));
+      }));
+      planned();
+    }
+    clear(suiteBox).append(...names.map((n) => el("label", { class: "check" },
+      el("input", { type: "radio", name: "suite", checked: n === suiteName, onchange: () => { suiteName = n; drawSuite(); } }),
+      ` ${st.suites[n].label} · ${st.suites[n].cases.length} cases`)));
+    drawSuite();
+
     const pass = el("input", { type: "password", autocomplete: "off", placeholder: "Launch passphrase" });
     const msg = el("p", { class: "small", role: "status" });
     const go = el("button", { class: "button primary", type: "button", text: "Launch",
       onclick: async () => {
-        go.disabled = true; msg.textContent = "";
+        if (!chosenCases.size) { msg.textContent = "Choose at least one attack."; msg.className = "small warning"; return; }
+        go.disabled = true; msg.textContent = ""; msg.className = "small";
         try {
-          await api.launch({ suite: "DEV1", configs: [...chosenCfg], only: [...chosenCases], passphrase: pass.value });
+          await api.launch({ suite: suiteName, configs: [...chosenCfg], only: [...chosenCases], passphrase: pass.value });
           pass.value = ""; msg.textContent = "Queued. The lab agent starts it within a few seconds.";
           await drawJobs();
         } catch (e) { msg.textContent = e.message; msg.className = "small warning"; }
         go.disabled = false;
       } });
-    main.append(el("section", { class: "panel section" }, el("h2", { text: "Configurations" }), cfgBox,
-      el("h2", { text: "Cases" }), el("p", { class: "lede small", text: "None selected means all 29 DEV1 cases." }), caseList,
+    main.append(el("section", { class: "panel section" },
+      el("h2", { text: "1. Attack set" }), suiteBox,
+      el("h2", { text: "2. What to attack" }),
+      el("p", { class: "lede small", text: "A button selects every attack on that part of the system (press again to clear it); " +
+        "a family's box selects the whole family; or tick single attacks." }), partBox, caseList,
+      el("h2", { text: "3. Gateway configurations" }), cfgBox,
       count, el("div", { class: "filters" }, el("label", {}, "Passphrase", pass), go), msg));
 
     const jobsBox = el("section", { class: "section" });

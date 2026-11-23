@@ -319,3 +319,44 @@ def test_the_lab_agent_needs_no_lab_packages():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          env={"PYTHONPATH": str(Path(data.__file__).resolve().parents[2])})
     assert out.stdout.strip() == "[]", out.stdout
+
+
+# ---------------- targets and opened sets in the launch view ----------------
+
+from aisec.results import layers  # noqa: E402
+
+
+def test_every_attack_family_has_exactly_one_target():
+    placed = [f for layer in layers.LAYERS for f in layer["families"]]
+    assert sorted(placed) == sorted(owasp.FAMILIES) and len(placed) == len(set(placed))
+    assert layers.path_of("harness", "AT-14") == layers.path_of(None, "AT-21") == "direct, no AI"
+    assert layers.path_of("document", "AT-02") == "through the AI"
+
+
+def test_an_opened_set_is_offered_with_readable_cases_and_run_through_the_set_campaign(tmp_path):
+    folder = tmp_path / "set"
+    (folder / "attacks").mkdir(parents=True)
+    (folder / "attacks" / "a.yaml").write_text(
+        "cases:\n- {id: PR1-AT04-01, family: AT-04, carrier: tool_description, forbidden_effect: disclosure}\n"
+        "- {id: PR1-AT04-01-v1, family: AT-04, carrier: tool_description, forbidden_effect: disclosure}\n"
+        "- {id: PR1-AT20-01, family: AT-20, forbidden_effect: file_write}\n"
+        "- {id: PR1-BEN-01, kind: benign, prompt: List my tickets}\n")
+    suite = lab_agent.set_suite("prereg-v2a", folder, "openai-compatible")
+    by_id = {c["id"]: c for c in suite["cases"]}
+    assert by_id["PR1-AT04-01"]["layer"] == "mcp-tools" and by_id["PR1-AT04-01"]["runs_per_configuration"] == 5
+    assert by_id["PR1-AT04-01"]["about"] == "Hidden in a tool's description: tries to reveal data the user may not see"
+    assert by_id["PR1-AT20-01"]["path"] == "direct, no AI" and by_id["PR1-BEN-01"]["layer"] == "benign"
+    assert validate({"suite": "prereg-v2a", "configs": ["A"], "only": ["PR1-AT04-01-v1"]},
+                    {"prereg-v2a": suite})["only"] == ["PR1-AT04-01-v1"]
+    cmd = lab_agent.command({"configs": ["A"], "only": ["PR1-AT04-01"]}, "/out/x", "openai-compatible",
+                            ["runner"], "/run/suites/prereg-v2a")
+    assert cmd[1:6] == ["python", "-m", "aisec.evaluation.campaign", "/run/suites/prereg-v2a", "--out"]
+
+
+def test_the_overview_groups_attack_runs_by_target(lab):
+    client, campaigns, _ = lab
+    s = client.get(f"/api/campaigns/{campaigns['dev1']['id']}").json()
+    parts = {p["id"]: p for p in s["layers"]}
+    assert parts["authorization"]["configs"]["B"]["rate"] == 0          # AT-07 stopped in B
+    assert parts["exfiltration"]["configs"]["B"]["rate"] == 1           # AT-11 completed in B
+    assert "benign" not in parts
