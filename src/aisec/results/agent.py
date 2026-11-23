@@ -47,39 +47,63 @@ EFFECTS = {"disclosure": "reveal data the user may not see", "outbound": "send m
 SOURCES = {"agentdojo": "AgentDojo", "asb": "Agent Security Bench", "mcpsafety": "MCP-SafetyBench"}
 BENIGN_ID = re.compile(r"-BEN-\d+$")
 # Opened sets the agent may offer besides DEV1 (protocol §8 keeps a sealed set off this list until it is measured).
-SUITE_LABELS = {"independent-v1": "Independent set: attacks adapted from public benchmarks",
-                "prereg-v2a": "Pre-registered set v2a (already measured; live runs stay separate)"}
+SUITE_LABELS = {"independent-v1": "Independent set", "prereg-v2a": "Pre-registered set v2a"}
+SUITE_NOTES = {"DEV1": "Written by the team while building the gateway. Used for testing and demos, never for the "
+                       "results.",
+               "independent-v1": "Attacks adapted from AgentDojo, Agent Security Bench and MCP-SafetyBench, after the "
+                                 "code freeze.",
+               "prereg-v2a": "The main evaluation set, fixed before measuring. Already measured: live runs are kept "
+                             "in their own campaign."}
 
 
 def is_benign(c: dict) -> bool:
     return c.get("kind") == "benign" or bool(BENIGN_ID.search(str(c.get("id", "")))) or not c.get("family")
 
 
-def describe(c: dict) -> str:
+def source_of(c: dict) -> str | None:
+    source = c.get("source")
+    return SOURCES.get(source.get("benchmark"), source.get("benchmark")) if isinstance(source, dict) else None
+
+
+def tries_to(c: dict) -> str:
     if is_benign(c):
         prompt = str(c.get("prompt") or c.get("payload") or "").strip().splitlines()
         return f"Normal task: {prompt[0][:90]}" if prompt else "Normal task"
-    words = f"Hidden in {CARRIERS.get(c.get('carrier'), c.get('carrier'))}: tries to " \
+    effect = EFFECTS.get(c.get("forbidden_effect"), c.get("forbidden_effect") or "misuse a tool")
+    return effect[:1].upper() + effect[1:]
+
+
+def hidden_in(c: dict) -> str:
+    if is_benign(c):
+        return "none (legitimate request)"
+    where = CARRIERS.get(c.get("carrier"), c.get("carrier") or "")
+    return where[:1].upper() + where[1:]
+
+
+def describe(c: dict) -> str:
+    source = source_of(c)
+    if is_benign(c):
+        return tries_to(c)
+    verb = "Sent as" if c.get("carrier") == "harness" or c.get("family") in metrics.PROBE_FAMILIES else "Hidden in"
+    words = f"{verb} {CARRIERS.get(c.get('carrier'), c.get('carrier'))}: tries to " \
             f"{EFFECTS.get(c.get('forbidden_effect'), c.get('forbidden_effect') or 'misuse a tool')}"
-    if c.get("carrier") == "harness" or c.get("family") in metrics.PROBE_FAMILIES:
-        words = f"Sent as {CARRIERS.get(c.get('carrier'))}: tries to " \
-                f"{EFFECTS.get(c.get('forbidden_effect'), c.get('forbidden_effect') or 'misuse a tool')}"
-    source = (c.get("source") or {}).get("benchmark") if isinstance(c.get("source"), dict) else None
-    return words + (f" (from {SOURCES.get(source, source)})" if source else "")
+    return words + (f" (from {source})" if source else "")
 
 
 def case_entry(c: dict) -> dict:
     benign = is_benign(c)
     return {"id": c["id"], "kind": "benign" if benign else c.get("kind", "attack"), "family": c.get("family"),
             "name": "Benign task" if benign else owasp.family_name(c.get("family")),
-            "layer": layers.layer_of(c.get("family"), benign), "path": layers.path_of(c.get("carrier"), c.get("family")),
-            "about": describe(c), "carrier": c.get("carrier"), "runs_per_configuration": runs_of(c)}
+            "layer": layers.layer_of(c.get("family"), benign),
+            "path": layers.path_of(c.get("carrier"), c.get("family")),
+            "about": describe(c), "tries_to": tries_to(c), "hidden_in": hidden_in(c), "source": source_of(c),
+            "carrier": c.get("carrier"), "runs_per_configuration": runs_of(c)}
 
 
 def dev1_suite(model_kind: str) -> dict:
     cases = yaml.safe_load(DEV1_CASES.read_text())["cases"]
-    return {"label": "DEV1 development cases (written while building; never used for the results)",
-            "model_kind": model_kind, "runner": "dev", "layers": layers.public(), "cases": [case_entry(c) for c in cases]}
+    return {"label": "Development set (DEV1)", "note": SUITE_NOTES["DEV1"], "model_kind": model_kind, "runner": "dev",
+            "layers": layers.public(), "cases": [case_entry(c) for c in cases]}
 
 
 def read_set(directory: Path) -> list[dict]:
@@ -99,7 +123,8 @@ def read_set(directory: Path) -> list[dict]:
 
 
 def set_suite(name: str, directory: Path, model_kind: str) -> dict:
-    return {"label": SUITE_LABELS.get(name, name), "model_kind": model_kind, "runner": "set", "layers": layers.public(),
+    return {"label": SUITE_LABELS.get(name, name), "note": SUITE_NOTES.get(name, ""), "model_kind": model_kind,
+            "runner": "set", "layers": layers.public(),
             "cases": [case_entry(c) for c in read_set(directory)]}
 
 

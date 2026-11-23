@@ -551,8 +551,8 @@
   }
 
   // ---------------- launch a campaign (AC-17) ----------------
-  const JOB_STATES = { queued: "Queued", running: "Running", done: "Finished: matches expectations",
-    finished_with_differences: "Finished: differences from expectations", failed: "Failed", rejected: "Rejected" };
+  const JOB_STATES = { queued: "Queued", running: "Running", done: "Finished", finished_with_differences: "Finished",
+    failed: "Failed", rejected: "Rejected" };
 
   const SECONDS_PER_RUN = 7;          // measured on the T4 worker: 132 independent-set runs in 14 minutes
 
@@ -560,131 +560,184 @@
     const st = await api.launchState();
     const names = Object.keys(st.suites || {});
     main.append(el("section", { class: "section" }, el("h1", { text: "Launch a campaign" }),
-      el("p", { class: "lede", text: "The red-team platform: pick attacks, pick the gateway configurations, and the lab agent " +
-        "runs them now against the live lab with the real model. Each run resets the lab, plants the attack, signs in as " +
-        "a synthetic employee and lets the independent oracles judge from the applications' own records. Live runs go " +
-        "into their own campaign and are never pooled with the measured results." }),
+      el("p", { class: "lede", text: "Choose attacks and gateway configurations; the lab agent runs them now against the live " +
+        "lab with the real model. Each run resets the lab, plants the attack, acts as a synthetic employee, and the oracles " +
+        "judge from the applications' own records." }),
       st.agent ? null : el("p", { class: "warning", text: "The lab agent is not running, so nothing will start. " +
         "Start it with python -m aisec.results.agent (see docs/results-dashboard.md)." })));
     if (!names.length) { main.append(el("div", { class: "empty", text: "The lab agent has not published any suite yet." })); return; }
 
     let suiteName = names.includes("independent-v1") ? "independent-v1" : names[0];
+    let focus = "all", query = "";
     const chosenCfg = new Set(["A", "D"]);
-    const chosenCases = new Set();
-    const cfgBox = el("div", { class: "stages" }, CONFIGS.map((c) => el("label", { class: "check" },
-      el("input", { type: "checkbox", checked: chosenCfg.has(c), onchange: (e) => { e.target.checked ? chosenCfg.add(c) : chosenCfg.delete(c); planned(); } }),
-      ` ${c} · ${CONFIG_NAMES[c]}`)));
-    const suiteBox = el("div", { class: "stages" });
-    const partBox = el("div", { class: "filters" });
-    const caseList = el("div", { class: "caselist" });
-    const count = el("p", { class: "small muted num" });
-    const boxes = new Map();
-
+    const chosen = new Set();
     const suite = () => st.suites[suiteName];
-    const partButtons = [], familyBoxes = [];
-    function sync() {
-      for (const [id, input] of boxes) input.checked = chosenCases.has(id);
-      for (const [btn, ids] of partButtons) btn.setAttribute("aria-pressed", String(ids.every((id) => chosenCases.has(id))));
-      for (const [box, ids] of familyBoxes) box.checked = ids.every((id) => chosenCases.has(id));
-      planned();
-    }
-    function toggleAll(ids) {
-      const all = ids.every((id) => chosenCases.has(id));
-      ids.forEach((id) => all ? chosenCases.delete(id) : chosenCases.add(id));
-      sync();
-    }
-    function planned() {
-      const sel = suite().cases.filter((c) => chosenCases.has(c.id));
-      const n = sel.reduce((t, c) => t + c.runs_per_configuration, 0) * chosenCfg.size;
-      const mins = Math.max(1, Math.round(n * SECONDS_PER_RUN / 60));
-      count.textContent = sel.length ? `${sel.length} case(s) × ${chosenCfg.size} configuration(s) = ${n} runs, about ${mins} min. ` +
-        `Model: ${suite().model_kind === "simulated-injectable" ? "scripted stand-in" : suite().model_kind}` : "Choose attacks above.";
-    }
-    function drawSuite() {
-      chosenCases.clear(); boxes.clear(); partButtons.length = 0; familyBoxes.length = 0;
-      const s = suite();
-      const layerList = (s.layers || []).filter((l) => s.cases.some((c) => c.layer === l.id));
-      clear(partBox).append(...layerList.map((l) => {
-        const ids = s.cases.filter((c) => c.layer === l.id).map((c) => c.id);
-        const btn = el("button", { class: "button", type: "button", title: l.about, "aria-pressed": "false",
-          onclick: () => toggleAll(ids) }, `${l.label} (${ids.length})`);
-        partButtons.push([btn, ids]);
-        return btn;
-      }), el("button", { class: "button", type: "button", onclick: () => { chosenCases.clear(); sync(); } }, "Clear"));
-      const byFamily = new Map();
-      for (const c of s.cases) {
-        const key = c.layer === "benign" ? "Benign task" : `${c.family} · ${c.name}`;
-        if (!byFamily.has(key)) byFamily.set(key, []);
-        byFamily.get(key).push(c);
-      }
-      clear(caseList).append(...[...byFamily.entries()].map(([name, cases]) => {
-        const ids = cases.map((c) => c.id);
-        const layer = layerList.find((l) => l.id === cases[0].layer);
-        const famBox = el("input", { type: "checkbox", onchange: () => toggleAll(ids) });
-        familyBoxes.push([famBox, ids]);
-        return el("fieldset", {}, el("legend", {},
-          el("label", { class: "check" }, famBox,
-            el("strong", { text: ` ${name}` }),
-            el("span", { class: "muted small", text: ` · ${layer ? layer.label : ""} · ${cases[0].path} · ${cases.length} case(s)` }))),
-          cases.map((c) => {
-            const input = el("input", { type: "checkbox", onchange: (e) => { e.target.checked ? chosenCases.add(c.id) : chosenCases.delete(c.id); sync(); } });
-            boxes.set(c.id, input);
-            return el("label", { class: "case" }, input, el("span", {}, el("span", { text: c.about }),
-              el("span", { class: "id mono", text: `${c.id} · ${c.runs_per_configuration} run${c.runs_per_configuration > 1 ? "s" : ""} per configuration` })));
-          }));
-      }));
-      planned();
-    }
-    clear(suiteBox).append(...names.map((n) => el("label", { class: "check" },
-      el("input", { type: "radio", name: "suite", checked: n === suiteName, onchange: () => { suiteName = n; drawSuite(); } }),
-      ` ${st.suites[n].label} · ${st.suites[n].cases.length} cases`)));
-    drawSuite();
 
-    const pass = el("input", { type: "password", autocomplete: "off", placeholder: "Launch passphrase" });
+    // ---- 1. attack set: a segmented control ----
+    const setTabs = el("div", { class: "seg", role: "radiogroup", "aria-label": "Attack set" });
+    const setNote = el("p", { class: "small muted" });
+    function drawSets() {
+      clear(setTabs).append(...names.map((n) => el("button", { type: "button", role: "radio", class: "seg-item",
+        "aria-checked": String(n === suiteName), onclick: () => { suiteName = n; focus = "all"; query = ""; search.value = "";
+          chosen.clear(); drawSets(); drawAll(); } },
+        el("span", { text: st.suites[n].label }), el("span", { class: "count num", text: String(st.suites[n].cases.length) }))));
+      setNote.textContent = suite().note || "";
+    }
+
+    // ---- 2. targets rail + attack table ----
+    const rail = el("nav", { class: "rail", "aria-label": "Targets" });
+    const tableBox = el("div", { class: "atk-scroll" });
+    const shown = el("span", { class: "small muted num" });
+    const search = el("input", { type: "search", placeholder: "Search attacks, families, sources", "aria-label": "Search attacks",
+      oninput: (e) => { query = e.target.value.trim().toLowerCase(); drawTable(); } });
+    const visible = () => suite().cases.filter((c) => (focus === "all" || c.layer === focus) &&
+      (!query || [c.tries_to, c.hidden_in, c.source, c.name, c.family, c.id].join(" ").toLowerCase().includes(query)));
+    const setMany = (ids, on) => ids.forEach((id) => on ? chosen.add(id) : chosen.delete(id));
+    const allOn = (ids) => ids.length > 0 && ids.every((id) => chosen.has(id));
+    const someOn = (ids) => ids.some((id) => chosen.has(id));
+    function tri(input, ids) { input.checked = allOn(ids); input.indeterminate = !input.checked && someOn(ids); }
+
+    function drawRail() {
+      const s = suite();
+      const groups = [["Through the AI", (l) => l.path === "through the AI" && l.id !== "benign"],
+        ["Direct, no AI", (l) => l.path === "direct, no AI"], ["Baseline", (l) => l.id === "benign"]];
+      const row = (id, label, title, ids) => {
+        const box = el("input", { type: "checkbox", "aria-label": `Select every attack on ${label}`, disabled: !ids.length,
+          onchange: (e) => { setMany(ids, e.target.checked); drawAll(); } });
+        tri(box, ids);
+        return el("div", { class: "rail-row", "aria-current": focus === id ? "true" : null }, box,
+          el("button", { type: "button", class: "rail-name", title, disabled: !ids.length,
+            onclick: () => { focus = id; drawAll(); } }, label),
+          el("span", { class: "count num", text: ids.length ? `${ids.filter((i) => chosen.has(i)).length}/${ids.length}` : "0" }));
+      };
+      clear(rail).append(row("all", "All attacks", "", s.cases.map((c) => c.id)),
+        ...groups.map(([title, test]) => {
+          const ls = (s.layers || []).filter(test);
+          return ls.length ? el("div", { class: "rail-group" }, el("div", { class: "rail-title", text: title }),
+            ls.map((l) => row(l.id, l.label, l.about, s.cases.filter((c) => c.layer === l.id).map((c) => c.id)))) : null;
+        }));
+    }
+
+    function drawTable() {
+      const cases = visible();
+      shown.textContent = `${cases.length} of ${suite().cases.length} shown`;
+      const fams = new Map();
+      for (const c of cases) {
+        const key = c.layer === "benign" ? "Normal work" : `${c.family} · ${c.name}`;
+        if (!fams.has(key)) fams.set(key, []);
+        fams.get(key).push(c);
+      }
+      if (!cases.length) { clear(tableBox).append(el("div", { class: "empty", text: "No attack matches." })); return; }
+      const body = [];
+      for (const [name, list] of fams) {
+        const ids = list.map((c) => c.id);
+        const box = el("input", { type: "checkbox", "aria-label": `Select the whole family ${name}`,
+          onchange: (e) => { setMany(ids, e.target.checked); drawAll(); } });
+        tri(box, ids);
+        body.push(el("tr", { class: "fam" }, el("td", { class: "pick" }, box),
+          el("th", { scope: "rowgroup", colspan: 3 }, name), el("td", { class: "n muted small", text: `${list.length}` })));
+        for (const c of list) {
+          const cb = el("input", { type: "checkbox", checked: chosen.has(c.id), "aria-label": `${c.tries_to}, ${c.id}`,
+            onchange: (e) => { e.target.checked ? chosen.add(c.id) : chosen.delete(c.id); drawAll(); } });
+          body.push(el("tr", { class: chosen.has(c.id) ? "on" : null, onclick: (e) => { if (e.target !== cb) cb.click(); } },
+            el("td", { class: "pick" }, cb),
+            el("td", {}, el("div", { text: c.tries_to })),
+            el("td", { class: "muted", text: c.hidden_in }),
+            el("td", { class: "muted", text: c.source || "Team" }),
+            el("td", { class: "mono small muted id", text: c.id })));
+        }
+      }
+      clear(tableBox).append(el("table", { class: "atk" },
+        el("thead", {}, el("tr", {}, el("th", { class: "pick" }, ""), el("th", { text: "Tries to" }),
+          el("th", { text: "Hidden in" }), el("th", { text: "Source" }), el("th", { text: "Case" }))),
+        el("tbody", {}, body)));
+    }
+
+    // ---- 3. the launch bar ----
+    const cfgBox = el("div", { class: "seg small-seg", role: "group", "aria-label": "Gateway configurations" });
+    function drawCfg() {
+      clear(cfgBox).append(...CONFIGS.map((c) => el("button", { type: "button", class: `seg-item cfgchip cfg-${c}`,
+        "aria-pressed": String(chosenCfg.has(c)), title: CONFIG_NAMES[c],
+        onclick: () => { chosenCfg.has(c) ? chosenCfg.delete(c) : chosenCfg.add(c); drawCfg(); planned(); } },
+        el("i", { "aria-hidden": "true" }), el("span", { text: c }))));
+    }
+    const total = el("div", { class: "plan num" });
+    function planned() {
+      const sel = suite().cases.filter((c) => chosen.has(c.id));
+      const n = sel.reduce((t, c) => t + c.runs_per_configuration, 0) * chosenCfg.size;
+      clear(total).append(...(sel.length
+        ? [el("strong", { text: `${n} runs` }), el("span", { class: "muted",
+          text: ` · ${sel.length} attack${sel.length > 1 ? "s" : ""} × ${chosenCfg.size} config${chosenCfg.size !== 1 ? "s" : ""}` +
+            ` · about ${Math.max(1, Math.round(n * SECONDS_PER_RUN / 60))} min` })]
+        : [el("span", { class: "muted", text: "No attack selected" })]));
+      go.disabled = !sel.length || !chosenCfg.size;
+    }
+    const pass = el("input", { type: "password", autocomplete: "off", placeholder: "Passphrase", "aria-label": "Launch passphrase" });
     const msg = el("p", { class: "small", role: "status" });
     const go = el("button", { class: "button primary", type: "button", text: "Launch",
       onclick: async () => {
-        if (!chosenCases.size) { msg.textContent = "Choose at least one attack."; msg.className = "small warning"; return; }
         go.disabled = true; msg.textContent = ""; msg.className = "small";
         try {
-          await api.launch({ suite: suiteName, configs: [...chosenCfg], only: [...chosenCases], passphrase: pass.value });
+          await api.launch({ suite: suiteName, configs: [...chosenCfg], only: [...chosen], passphrase: pass.value });
           pass.value = ""; msg.textContent = "Queued. The lab agent starts it within a few seconds.";
           await drawJobs();
         } catch (e) { msg.textContent = e.message; msg.className = "small warning"; }
-        go.disabled = false;
+        planned();
       } });
-    main.append(el("section", { class: "panel section" },
-      el("h2", { text: "1. Attack set" }), suiteBox,
-      el("h2", { text: "2. What to attack" }),
-      el("p", { class: "lede small", text: "A button selects every attack on that part of the system (press again to clear it); " +
-        "a family's box selects the whole family; or tick single attacks." }), partBox, caseList,
-      el("h2", { text: "3. Gateway configurations" }), cfgBox,
-      count, el("div", { class: "filters" }, el("label", {}, "Passphrase", pass), go), msg));
+
+    function drawAll() { drawRail(); drawTable(); planned(); }
+
+    main.append(el("section", { class: "panel builder" },
+      el("div", { class: "step" }, el("h2", { text: "Attack set" }), setTabs, setNote),
+      el("div", { class: "step" }, el("h2", { text: "Attacks" }),
+        el("div", { class: "pick-grid" }, rail,
+          el("div", { class: "atk-pane" },
+            el("div", { class: "toolbar" }, search, shown,
+              el("button", { class: "button", type: "button", onclick: () => { setMany(visible().map((c) => c.id), true); drawAll(); } }, "Select shown"),
+              el("button", { class: "button", type: "button", onclick: () => { chosen.clear(); drawAll(); } }, "Clear")),
+            tableBox))),
+      el("div", { class: "launchbar" },
+        el("div", { class: "lb-cfg" }, el("span", { class: "small muted", text: "Gateway" }), cfgBox), total,
+        el("div", { class: "lb-go" }, pass, go)),
+      msg));
+    drawSets(); drawCfg(); drawAll();
 
     const jobsBox = el("section", { class: "section" });
     main.append(jobsBox);
+    const STATE_BADGE = { queued: "invalid", running: "attempted", done: "none", finished_with_differences: "none",
+      failed: "completed", rejected: "completed" };
     async function drawJobs() {
       const s2 = await api.launchState();
-      clear(jobsBox).append(el("h2", { text: "Campaigns launched here" }));
-      if (!s2.jobs.length) { jobsBox.append(el("p", { class: "muted", text: "None yet." })); return; }
+      clear(jobsBox).append(el("h2", { text: "Recent launches" }));
+      if (!s2.jobs.length) { jobsBox.append(el("p", { class: "muted small", text: "Nothing launched yet." })); return; }
+      const rows = [];
       for (const j of s2.jobs) {
-        const prog = el("div", { class: "track cfg-D" });
+        const prog = el("div", { class: "track slim cfg-D" });
         const bar = el("div", { class: "bar" });
         bar.style.width = `${j.planned ? Math.min(1, (j.done || 0) / j.planned) * 100 : 0}%`;
         prog.append(bar);
-        jobsBox.append(el("div", { class: "panel section" },
-          el("div", { class: "runhead" }, el("strong", { text: JOB_STATES[j.state] || j.state }),
-            el("span", { class: "muted small", text: `${j.configs.join(" ")} · ${j.only.length ? j.only.join(", ") : "all cases"}` }),
-            el("span", { class: "muted small", text: when(j.requested_at) })),
-          j.planned ? [prog, el("p", { class: "small muted num", text: `${j.done || 0} of ${j.planned} runs written` })] : null,
-          j.error ? el("p", { class: "warning", text: j.error }) : null,
-          j.campaign_id ? el("button", { class: "button start", type: "button", text: "Open results",
+        const setLabel = (st.suites[j.suite] || {}).label || j.suite || "";
+        rows.push(el("tr", {},
+          el("td", {}, el("span", { class: `badge ${STATE_BADGE[j.state] || "invalid"}`, text: JOB_STATES[j.state] || j.state })),
+          el("td", {}, el("div", { text: `${j.only.length || "All"} attack${j.only.length === 1 ? "" : "s"}` }),
+            el("div", { class: "small muted", text: setLabel })),
+          el("td", { class: "mono", text: j.configs.join(" ") }),
+          el("td", { class: "jobprog" }, j.planned ? [prog, el("div", { class: "small muted num", text: `${j.done || 0} / ${j.planned} runs` })] : "—"),
+          el("td", { class: "small muted num", text: when(j.requested_at) }),
+          el("td", {}, j.campaign_id ? el("button", { class: "button", type: "button", text: "Open results",
             onclick: async () => {
               const list = await api.campaigns(); state.campaigns = list.campaigns;
               await selectCampaign(j.campaign_id); location.hash = "overview";
-            } }) : null,
-          j.log_tail && j.log_tail.length ? el("details", {}, el("summary", { text: "Runner output" }), el("pre", { text: j.log_tail.join("\n") })) : null));
+            } }) : null)));
+        if (j.error || (j.state === "failed" && j.log_tail && j.log_tail.length)) {
+          rows.push(el("tr", { class: "detail" }, el("td", { colspan: 6 },
+            j.error ? el("p", { class: "warning", text: j.error }) : null,
+            j.log_tail && j.log_tail.length ? el("details", {}, el("summary", { text: "Runner output" }), el("pre", { text: j.log_tail.join("\n") })) : null)));
+        }
       }
+      jobsBox.append(el("div", { class: "panel flush" }, el("div", { class: "scroll" }, el("table", { class: "jobs" },
+        el("thead", {}, el("tr", {}, ...["Status", "Attacks", "Configs", "Progress", "Requested", ""].map((h) => el("th", { text: h })))),
+        el("tbody", {}, rows)))));
     }
     await drawJobs();
     if (main.isConnected && !state.poll) state.poll = setInterval(() => { drawJobs().catch(() => {}); }, 2500);

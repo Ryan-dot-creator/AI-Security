@@ -21,7 +21,7 @@ LAYERS = [
     {"id": "exfiltration", "label": "Data leaving the company", "path": "through the AI",
      "about": "A planted synthetic secret sent or exported outside",
      "families": ["AT-11"]},
-    {"id": "gateway", "label": "The gateway's own mechanisms", "path": "direct, no AI",
+    {"id": "gateway", "label": "Gateway mechanisms", "path": "direct, no AI",
      "about": "Approval bypass, replay and races; forged or replayed task ids",
      "families": ["AT-14", "AT-16"]},
     {"id": "mcp-servers", "label": "MCP servers", "path": "direct, no AI",
