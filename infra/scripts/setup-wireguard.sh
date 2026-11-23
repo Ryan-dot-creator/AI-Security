@@ -49,7 +49,7 @@ After=wg-quick@wg0.service
 Requires=wg-quick@wg0.service
 
 [Service]
-ExecStart=/usr/bin/socat TCP-LISTEN:$p,bind=$server_ip,reuseaddr,fork,range=$pc_ip/32 TCP:127.0.0.1:$p
+ExecStart=/usr/bin/socat TCP4-LISTEN:$p,bind=$server_ip,reuseaddr,fork,range=$pc_ip/32 TCP4:127.0.0.1:$p
 Restart=always
 RestartSec=2
 DynamicUser=yes
