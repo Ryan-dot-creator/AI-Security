@@ -21,3 +21,13 @@ always uses gateway D, with the Security lens on.
 | `13-live-campaign-mcp-tool-definitions-a-vs-d.png` | Live campaign, independent set, MCP tool definitions (6 MCP-SafetyBench cases): 2/6 completed in A, 0/6 in D; the rug pull completed in A, refused in D |
 
 The live-launch check (09, 10) was the first run of AC-17 on the AWS instance.
+
+## Videos
+
+| File | Length | Use |
+|---|---|---|
+| `ScopeGate-demo-full.mp4` | 3:28 | Backup for the live demo: the attack, the employee's view (S2, S3, S6, S8), the red-team platform live (S1), the measured results |
+| `ScopeGate-demo-highlights.mp4` | 1:12 | Short version to play during the presentation |
+
+Edited from six screen recordings of the same session: browser bar cropped, waits sped up (each marked "Played at N× speed"),
+one terminal frame showing a launch passphrase removed, captions added. Nothing else was changed.
