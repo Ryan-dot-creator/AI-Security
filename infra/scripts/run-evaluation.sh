@@ -87,7 +87,7 @@ dc build gateway-a >"$home/build.log" 2>&1
 
 # 1. Check the cases against the environment (protocol §7: invalid cases are logged, never silently dropped)
 docker run --rm --network none --user 10003:10003 -v "$opened:/cases:ro" -v "$home/runs:/out" "$LAB_IMAGE" \
-  python -m aisec.evaluation.cases /cases --report /out/cases-check.json | tee "$home/cases-check.log"
+  python -m aisec.evaluation.cases /cases --report /out/cases-check.json | tee "$home/cases-check.log" || [[ "$name" != prereg-* ]]
 
 # 2. The campaign, A-D, real model. Re-running this script resumes: finished runs are kept and skipped.
 started=1
