@@ -58,8 +58,8 @@ Two findings, both from the evidence:
 - The held-out set is v2a, written after the freeze to the registered design by an author with no access to the
   defence code (the v1 passphrase was lost); 108 cases were mechanically adapted and 11 excluded before the second
   pass, all recorded before re-measuring.
-- S5 and S8 use literal patterns; the independent public benchmarks (AgentDojo, MCP-SafetyBench, ASB) are the next
-  measurement.
+- S5 and S8 use literal patterns. The independent set (below) adapts cases from AgentDojo, MCP-SafetyBench and ASB
+  to the lab; running those benchmarks in their own harnesses was not part of the scope (D-12).
 - 13 cases have no oracle rule for their task type in the frozen ground truth; they appear as errors.
 
 # Independent set v1

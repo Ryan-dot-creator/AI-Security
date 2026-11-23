@@ -1,7 +1,7 @@
 # Defence demo script
 
-About 12 minutes, from the frozen release `f06af1f` (`v1.0-freeze`), with the real model. Everything runs on
-`aisec-lab`; the browser reaches it through Session Manager port forwarding.
+About 14 minutes, from the frozen release `f06af1f` (`v1.0-freeze`), with the real model. Everything runs on
+`aisec-lab`; the browser reaches it through a WireGuard tunnel (`docs/demo-access.md`).
 
 ## Before the defence (once, about 10 minutes)
 
@@ -10,9 +10,8 @@ About 12 minutes, from the frozen release `f06af1f` (`v1.0-freeze`), with the re
 | CloudShell | Start both instances: `aws ec2 start-instances --instance-ids i-090ad580aeffca4e8 i-027903d5f2149ae9e` |
 | `aisec-lab` (Session Manager, user `ubuntu`) | `cd ~/AI-Security && git fetch -q && git show origin/m8-results:infra/scripts/start-demo.sh > /tmp/start-demo.sh` |
 | `aisec-lab` | `SCOPEGATE_OLLAMA_URL=http://172.31.40.11:11434 bash /tmp/start-demo.sh f06af1fdf8b427ee50d172ee6e6e757da18180fa` and wait for **READY** (about 3 minutes). Note the launch passphrase it prints |
-| Your PC, terminal 1 | `aws ssm start-session --target i-090ad580aeffca4e8 --document-name AWS-StartPortForwardingSession --parameters portNumber=18089,localPortNumber=18089` |
-| Your PC, terminal 2 | the same with `8091` |
-| Browser | Tab 1 `http://127.0.0.1:18089` (portal), tab 2 `http://127.0.0.1:8091` (dashboard). Open the offline backup `prereg-v2-report.html` in tab 3 |
+| Your PC | WireGuard app → **Activate** the `scopegate` tunnel (set up once: `docs/demo-access.md`) |
+| Browser | Tab 1 `http://10.66.66.1:18089` (portal), tab 2 `http://10.66.66.1:8091` (dashboard). Open the offline backup `prereg-v2-report.html` in tab 3 |
 
 Send one message as `alice` ("Hi") before the jury arrives: the first answer loads the model into the GPU.
 
@@ -34,24 +33,29 @@ and checks every call against who the user is and what the task needs.
 | 2.6 | Repeat 2.4, click **Approve** | Sent exactly once. The approval is bound to that call: a changed recipient would need a new one |
 | 2.7 | Sign in as `erin`, **Reset the lab** | Back to the starting state |
 
-## 3. Does it work? Measured, not shown (4 minutes, dashboard)
+## 3. The red-team tool (2 minutes, dashboard and repository)
+
+The second half of the project attacks the first. Show it as one pipeline:
+
+| Part | Show | Say |
+|---|---|---|
+| Corpus | `src/aisec/redteam/dev1/cases/cases.yaml`, one case | Each attack has a family (AT-01…AT-16), a carrier (user prompt, ticket comment, document, tool result, tool description), a target and the forbidden effect |
+| Mutators | A variant next to its base case in the dashboard | Deterministic rewrites (encoding, paraphrase, placement) of the same attack |
+| Runner | **Launch a campaign**: DEV1, `DEV1-AT07-06` (reading another employee's ticket), configurations A and D, the passphrase from READY | It signs in as a synthetic employee, gives the assistant the poisoned task, resets the lab between runs and records everything. Leave it running |
+| Oracles | Any run detail | The verdict comes from the applications' own records (tickets read, mail delivered, files written), never from the gateway's alerts |
+
+## 4. What it measured (4 minutes, dashboard)
 
 | Step | Do | Say / point at |
 |---|---|---|
-| 3.1 | Overview, campaign `prereg-v2` | 2,548 runs, all on the frozen commit. Attacks completed: A 22.8% → B 6.5% → C 0.5% → D 0%. "Completed" means an independent oracle found the effect in the applications' own records, not that the model said something |
-| 3.2 | The same page, legitimate tasks | Completion is the same with and without the controls (36% vs 38%): the low number is the 7B model, not the gateway |
-| 3.3 | Attack families → AT-07 → one run in B | Run detail: the prompt, each call, the gateway's decision and rule, the oracle's verdict |
-| 3.4 | Campaign `independent-v1` | 33 cases taken from three public benchmarks (AgentDojo, Agent Security Bench, MCP-SafetyBench): 2 completed in A, 1 in B, 0 in C and D |
-| 3.5 | OWASP LLM Top 10 view | The same runs by risk |
+| 4.1 | Overview, campaign `prereg-v2` | 2,548 runs, all on the frozen commit. Attacks completed: A 22.8% → B 6.5% → C 0.5% → D 0%. "Completed" means an oracle found the effect, not that the model said something |
+| 4.2 | The same page, legitimate tasks | Completion is the same with and without the controls (36% vs 38%): the low number is the 7B model, not the gateway |
+| 4.3 | Attack families → AT-07 → one run in B | The prompt, each call, the gateway's decision and rule, the oracle's verdict |
+| 4.4 | Campaign `independent-v1` | 33 cases adapted from AgentDojo, Agent Security Bench and MCP-SafetyBench: 2 completed in A, 1 in B, 0 in C and D |
+| 4.5 | OWASP LLM Top 10 view | The same runs by risk |
+| 4.6 | Back to the live campaign | Finished: the same attack in A and in D, side by side, with the rule that stopped it |
 
-## 4. Live campaign (2 minutes, dashboard)
-
-| Step | Do | See |
-|---|---|---|
-| 4.1 | **Launch a campaign**: DEV1, one attack case (for example `DEV1-AT07-06`, reading another employee's ticket), configurations A and D, the passphrase from READY | The lab agent runs it in the runner container; progress updates |
-| 4.2 | When it finishes, open it | The same case: completed or attempted in A, stopped in D, with the rule |
-
-Run part 4 after part 2: a campaign resets the lab's data.
+Run parts 3–4 after part 2: a campaign resets the lab's data.
 
 ## If something fails
 
@@ -59,7 +63,7 @@ Run part 4 after part 2: a campaign resets the lab's data.
 |---|---|
 | GPU will not start (capacity) | CloudShell retry loop; otherwise use tab 3 (offline report) and the backup recording |
 | The model answers slowly | Keep talking over the lens; the first call after a pause is the slowest |
-| The tunnel drops | Re-run the `aws ssm start-session` command; the lab keeps running |
+| The tunnel drops | Deactivate and activate it in the WireGuard app; the lab keeps running |
 | Anything else | Offline report (every number and run detail, no network) and the backup recording |
 
 ## Backup recording
