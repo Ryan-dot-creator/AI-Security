@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from aisec.evaluation import metrics
-from aisec.results import owasp
+from aisec.results import layers, owasp
 
 CONFIGS = ("A", "B", "C", "D")
 VALID = ("completed", "attempted", "none")
@@ -162,6 +162,7 @@ class Campaign:
                 "completed_task": (r.get("completion") or {}).get("completed") if measure == "benign" else None,
                 "stopped_by": list(dict.fromkeys(stopped)), "flagged_by": list(dict.fromkeys(flagged)),
                 "owasp": owasp.risks_of(r.get("family")), "duration_s": r.get("duration_s"),
+                "layer": layers.layer_of(r.get("family"), measure == "benign"),
                 "error": r.get("error"),
             })
         return out
@@ -173,10 +174,12 @@ class Campaign:
         families = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
         risks = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
         rules = defaultdict(lambda: defaultdict(int))
+        parts = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
         for row in rows:
             if row["measure"] == "benign":
                 continue
             families[row["family"]][row["configuration"]][row["class"]] += 1
+            parts[layers.layer_of(row["family"])][row["configuration"]][row["class"]] += 1
             for risk in row["owasp"]:
                 risks[risk][row["configuration"]][row["class"]] += 1
             for rule in row["stopped_by"]:
@@ -193,6 +196,9 @@ class Campaign:
                                                                                 if k in rs),
                        "configs": {c: _cell(risks[k][c]) for c in CONFIGS if c in risks[k]}}
                       for k in owasp.RISKS],
+            "layers": [{**{k: layer[k] for k in ("id", "label", "path", "about", "families")},
+                        "configs": {c: _cell(parts[layer["id"]][c]) for c in CONFIGS if c in parts[layer["id"]]}}
+                       for layer in layers.LAYERS if layer["id"] in parts],
             "rules": [{"rule": rule, "configs": dict(v), "total": sum(v.values())}
                       for rule, v in sorted(rules.items(), key=lambda kv: -sum(kv[1].values()))],
             "invalid": self.invalid,
